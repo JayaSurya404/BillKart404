@@ -1,0 +1,16 @@
+[project]
+name = "billkart"
+version = "0.0.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["fastapi", "uvicorn", "asyncpg", "redis", "pydantic-settings"]
+
+[dependency-groups]
+dev = ["httpx2", "pytest", "ruff", "pyright", "asyncpg-stubs"]
+
+[tool.pyright]
+include = ["apps/api"]
+venvPath = "."
+venv = ".venv"
+
+[tool.pytest.ini_options]
+pythonpath = ["apps/api"]

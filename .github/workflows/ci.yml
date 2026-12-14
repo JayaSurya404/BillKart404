@@ -1,0 +1,26 @@
+name: Foundation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.10.11"
+      - run: npm install --global pnpm@11.9.0
+      - run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.28.0 dir /src --redact
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --locked
+      - run: pnpm infra
+      - run: pnpm verify
+      - if: always()
+        run: docker compose down

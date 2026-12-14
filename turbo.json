@@ -1,0 +1,11 @@
+{
+  "tasks": {
+    "build": { "outputs": [".next/**", "!.next/cache/**"] },
+    "dev": { "persistent": true, "cache": false },
+    "lint": {},
+    "check": {},
+    "test": { "cache": false },
+    "@billkart/api#build": { "cache": false, "outputs": [] }
+  },
+  "globalDependencies": ["pyproject.toml", "uv.lock"]
+}

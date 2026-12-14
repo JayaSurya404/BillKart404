@@ -1,0 +1,11 @@
+{
+  "name": "@billkart/api",
+  "private": true,
+  "scripts": {
+    "dev": "cd ../.. && uv run --frozen uvicorn main:app --app-dir apps/api --reload --reload-dir apps/api",
+    "test": "cd ../.. && uv run --frozen pytest -q",
+    "check": "cd ../.. && uv run --frozen pyright",
+    "lint": "cd ../.. && uv run --frozen ruff check apps/api && uv run --frozen ruff format --check apps/api",
+    "build": "cd ../.. && uv run --frozen python -m compileall -q apps/api"
+  }
+}

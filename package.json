@@ -1,0 +1,22 @@
+{
+  "name": "billkart",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "initenv": "node scripts/init.mjs",
+    "infra": "pnpm initenv && docker compose up -d --wait",
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "check": "turbo run check",
+    "test": "turbo run test --force",
+    "verify": "pnpm lint && pnpm check && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "turbo": "2.11.14",
+    "prettier": "3.10.3"
+  }
+}

@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+allowBuilds:
+  sharp: true
+  unrs-resolver: true
+minimumReleaseAgeExclude:
+  - '@types/react@19.3.4'
+  - prettier@3.10.3
