@@ -1,21 +1,15 @@
 import type { ReactNode } from "react";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/noto-sans-tamil";
+import "./style.css";
 export const metadata = {
-  title: "BillKart web | Phase 0",
+  title: "BillKart | QR ordering for local shops",
   robots: { index: false, follow: false },
 };
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
-      <body
-        style={{
-          margin: 0,
-          background: "#f2f7f6",
-          color: "#10233b",
-          fontFamily: "system-ui",
-        }}
-      >
-        {children}
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
