@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 export const metadata = {
-  title: "BillKart admin | Phase 0",
+  title: "BillKart | Admin access",
   robots: { index: false, follow: false },
 };
 export default function Layout({ children }: { children: ReactNode }) {

@@ -3,7 +3,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import asyncpg
+import httpx2
 from fastapi import FastAPI, Response
+from identity import router
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
@@ -13,6 +15,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
     postgres_password: SecretStr = Field(min_length=24)
     redis_password: SecretStr = Field(min_length=24)
+    identity_password: SecretStr = Field(min_length=32)
+    supabase_url: str | None = Field(
+        default=None, pattern=r"^https://[a-z0-9]+\.supabase\.co$"
+    )
+    supabase_publishable_key: str | None = Field(
+        default=None, pattern=r"^sb_publishable_[\w-]+$"
+    )
     postgres_port: int = Field(55432, ge=1, le=65535)
     redis_port: int = Field(56379, ge=1, le=65535)
 
@@ -32,6 +41,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             timeout=2,
             command_timeout=2,
         ) as pool,
+        asyncpg.create_pool(
+            host="127.0.0.1",
+            port=settings.postgres_port,
+            database="billkart",
+            user="bk_identity",
+            password=settings.identity_password.get_secret_value(),
+            min_size=0,
+            max_size=4,
+            timeout=3,
+            command_timeout=3,
+        ) as identity,
+        httpx2.AsyncClient(timeout=6, follow_redirects=False) as http,
         Redis(
             host="127.0.0.1",
             port=settings.redis_port,
@@ -42,11 +63,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ) as cache,
     ):
         app.state.pool = pool
+        app.state.identity = identity
+        app.state.http = http
+        app.state.settings = settings
         app.state.cache = cache
         yield
 
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
+app.include_router(router)
 
 
 @app.get("/health/live")

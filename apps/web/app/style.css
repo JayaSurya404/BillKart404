@@ -411,3 +411,34 @@ h2:lang(ta) {
     animation: none !important;
   }
 }
+.auth {
+  width: min(92vw, 430px);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.auth h1 {
+  font-size: 32px;
+  margin: 24px 0 8px;
+}
+.auth form {
+  margin: 22px 0;
+}
+.auth input,
+.auth .btn {
+  width: 100%;
+  justify-content: center;
+}
+.auth input {
+  border: 1px solid var(--green);
+  padding: 14px;
+  border-radius: 10px;
+  margin: 8px 0 14px;
+  font: inherit;
+}
+.auth .secondary {
+  background: var(--ink);
+}
+.auth [role="status"] {
+  margin-top: 18px;
+  font-weight: bold;
+}

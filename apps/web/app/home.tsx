@@ -231,6 +231,9 @@ export function Home({ tamil }: { tamil: boolean }) {
       <footer className="wrap">
         <Brand />
         <span>{t("Product preview", "முன்னோட்டம்")}</span>
+        <Link href="/login" prefetch={false}>
+          {t("Merchant sign-in", "கடை உரிமையாளர் உள்நுழைவு")}
+        </Link>
         <Link href={t("/privacy", "/privacy#ta")}>
           {t("Privacy", "தனியுரிமை")}
         </Link>

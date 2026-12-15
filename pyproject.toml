@@ -2,10 +2,22 @@
 name = "billkart"
 version = "0.0.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["fastapi", "uvicorn", "asyncpg", "redis", "pydantic-settings"]
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "asyncpg",
+    "redis",
+    "pydantic-settings",
+    "httpx2>=2.18.1",
+]
 
 [dependency-groups]
-dev = ["httpx2", "pytest", "ruff", "pyright", "asyncpg-stubs"]
+dev = [
+ "pytest",
+ "ruff",
+ "pyright",
+ "asyncpg-stubs",
+]
 
 [tool.pyright]
 include = ["apps/api"]

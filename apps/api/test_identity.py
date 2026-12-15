@@ -1,0 +1,60 @@
+import asyncio
+from uuid import uuid4
+
+import asyncpg
+from fastapi.testclient import TestClient
+from main import Settings, app
+
+
+def test_no_implicit_access():
+    with TestClient(app) as client:
+        for path in ("/v1/me", "/v1/admin/me"):
+            assert client.get(path).status_code == 401
+
+
+async def check_policies():
+    settings = Settings()  # pyright: ignore[reportCallIssue] - environment
+    db = await asyncpg.connect(
+        host="127.0.0.1",
+        port=settings.postgres_port,
+        user="billkart",
+        database="billkart",
+        password=settings.postgres_password.get_secret_value(),
+    )
+    tx = db.transaction()
+    await tx.start()
+    try:
+        pairs = [(uuid4(), uuid4()) for _ in range(2)]
+        for user, shop in pairs:
+            await db.execute(
+                "INSERT INTO identity.shops VALUES ($1,'Isolation test')", shop
+            )
+            await db.execute(
+                "INSERT INTO identity.memberships VALUES ($1,$2,'owner')", shop, user
+            )
+        await db.execute("INSERT INTO identity.administrators VALUES ($1)", pairs[0][0])
+        await db.execute("SET LOCAL ROLE bk_identity")
+        assert not await db.fetch("SELECT * FROM identity.administrators")
+        assert not await db.fetch("SELECT * FROM identity.shops")
+        for user, shop in pairs:
+            await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(user))
+            assert await db.fetchval(
+                "SELECT EXISTS (SELECT FROM identity.administrators)"
+            ) == (user == pairs[0][0])
+            assert [
+                r["id"] for r in await db.fetch("SELECT id FROM identity.shops")
+            ] == [shop]
+            assert [
+                r["shop_id"]
+                for r in await db.fetch("SELECT shop_id FROM identity.memberships")
+            ] == [shop]
+            assert not await db.fetchval(
+                "SELECT has_table_privilege(current_user,'identity.administrators','INSERT')"
+            )
+    finally:
+        await tx.rollback()
+        await db.close()
+
+
+def test_isolation():
+    asyncio.run(check_policies())

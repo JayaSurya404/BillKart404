@@ -10,6 +10,8 @@
   "dependencies": {
     "@fontsource-variable/noto-sans-tamil": "5.3.1",
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.120.0",
     "lucide-react": "1.91.0",
     "next": "16.5.1",
     "react": "19.3.1",
