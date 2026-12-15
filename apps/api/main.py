@@ -7,6 +7,7 @@ import httpx2
 from fastapi import FastAPI, Response
 from identity import router
 from menu import router as menu_router
+from public_menu import router as public_router
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
@@ -77,6 +78,7 @@ app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
 app.include_router(shop_router)
 app.include_router(menu_router)
+app.include_router(public_router)
 
 
 @app.get("/health/live")

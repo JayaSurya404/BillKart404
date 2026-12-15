@@ -192,3 +192,70 @@
     margin-top: 26px;
   }
 }
+.catalog .qrSheet {
+  max-width: none;
+  margin: 20px 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 0 18px;
+}
+.qrSheet summary {
+  justify-content: start;
+}
+.qrSheet summary:after {
+  content: "+";
+  margin-left: auto;
+}
+.qrSheet[open] summary:after {
+  content: "−";
+}
+.qrSheet[open] {
+  padding-bottom: 20px;
+}
+.qrSheet[open] svg {
+  transform: none;
+}
+.qrPoster {
+  text-align: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 8px;
+  padding: 14px 0 24px;
+}
+.qrPoster h2 {
+  margin: 0;
+}
+.qrPoster svg {
+  width: min(100%, 280px);
+  height: auto;
+}
+.qrSheet .actions {
+  justify-content: center;
+}
+.qrSheet a {
+  text-decoration: underline;
+  font-weight: 700;
+  margin-right: 10px;
+}
+@media print {
+  body:has(.qrPoster) {
+    background: white;
+  }
+  .catalog:has(.qrSheet[open] .qrPoster) > header,
+  .catalog:has(.qrSheet[open] .qrPoster) main > :not(.qrSheet),
+  .qrSheet[open]:has(.qrPoster) summary,
+  .qrSheet[open] .actions {
+    display: none;
+  }
+  .catalog .qrSheet {
+    border: 0;
+  }
+  .qrPoster {
+    break-inside: avoid;
+  }
+  .qrPoster svg {
+    width: 85mm;
+  }
+}

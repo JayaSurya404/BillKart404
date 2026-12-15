@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
 import { Brand } from "../brand";
+import { ShopQR } from "./qr";
 import "./menu.css";
 
 type Category = { id: string; revision: number; name: string; active: boolean };
@@ -12,22 +13,35 @@ type Product = Category & {
   available: boolean;
   price_paise: number;
 };
-type Menu = { shop: string; categories: Category[]; products: Product[] };
+type Menu = {
+  shop: string;
+  code: string | null;
+  categories: Category[];
+  products: Product[];
+};
 type Entry = Category | Product;
 const money = (p: number) => (p / 100).toFixed(2);
-async function request(entry?: Entry) {
+async function request(entry?: Entry | { enabled: boolean }) {
   const shop = new URLSearchParams(location.search).get("shop");
+  const qr = entry && "enabled" in entry;
   const res = await fetch(
-    "/merchant?action=menu&shop=" + encodeURIComponent(shop ?? ""),
+    "/merchant?action=" +
+      (qr ? "qr" : "menu") +
+      "&shop=" +
+      encodeURIComponent(shop ?? ""),
     {
       method: entry ? "POST" : "GET",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: entry
-        ? JSON.stringify({
-            ...entry,
-            kind: "category_id" in entry ? "product" : "category",
-          })
+        ? JSON.stringify(
+            qr
+              ? entry
+              : {
+                  ...entry,
+                  kind: "category_id" in entry ? "product" : "category",
+                },
+          )
         : undefined,
     },
   );
@@ -68,6 +82,22 @@ export default function MenuPage() {
       active = false;
     };
   }, []);
+  async function share(enabled: boolean) {
+    if (!menu || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const { code } = await request({ enabled });
+      setMenu({ ...menu, code });
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : "Check the menu link and retry.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   function start(entry: Entry) {
     setError("");
     setNotice("");
@@ -279,6 +309,12 @@ export default function MenuPage() {
         ) : (
           menu && (
             <>
+              <ShopQR
+                shop={menu.shop}
+                code={menu.code}
+                busy={busy}
+                share={share}
+              />
               <div className="menuTools">
                 <div className="actions">
                   <button aria-pressed={!filter} onClick={() => setFilter("")}>

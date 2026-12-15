@@ -56,17 +56,24 @@ class Shop(BaseModel):
             raise ValueError("Check GSTIN format")
         return self
 
-    def is_open(self, at: datetime) -> bool:
-        local = at.astimezone(timezone(timedelta(hours=5, minutes=30)))
-        clock = local.strftime("%H:%M")
-        day = local.weekday()
-        if self.paused:
-            return False
-        if self.opens < self.closes:
-            return day in self.days and self.opens <= clock < self.closes
-        return (day in self.days and clock >= self.opens) or (
-            (day - 1) % 7 in self.days and clock < self.closes
+    def hours(self) -> str:
+        return self.model_dump_json(
+            include={"days", "opens", "closes", "paused", "language"}
         )
+
+    def is_open(self, at: datetime) -> bool:
+        return not self.paused and scheduled(at, self.days, self.opens, self.closes)
+
+
+def scheduled(at: datetime, days, opens: str, closes: str) -> bool:
+    local = at.astimezone(timezone(timedelta(hours=5, minutes=30)))
+    clock = local.strftime("%H:%M")
+    day = local.weekday()
+    if opens < closes:
+        return day in days and opens <= clock < closes
+    return (day in days and clock >= opens) or (
+        (day - 1) % 7 in days and clock < closes
+    )
 
 
 class Invite(BaseModel):
@@ -127,6 +134,9 @@ async def shops(ctx=shop_context):
 @router.post("")
 async def save(shop: Shop, ctx=shop_context):
     db, _, cipher = ctx
+    await db.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", str(shop.id)
+    )
     nonce = secrets.token_bytes(12)
     sealed = nonce + cipher.encrypt(
         nonce, shop.model_dump_json().encode(), shop.id.bytes
@@ -139,6 +149,11 @@ async def save(shop: Shop, ctx=shop_context):
         shop.revision,
     ):
         raise HTTPException(409, "Reload and check ownership or version")
+    await db.execute(
+        "UPDATE identity.public_menus SET hours=$2::jsonb WHERE shop_id=$1",
+        shop.id,
+        shop.hours(),
+    )
     return {"id": shop.id, "revision": shop.revision + 1}
 
 

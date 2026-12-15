@@ -47,6 +47,7 @@ async def menu(shop_id: UUID, ctx=shop_context):
     data = await db.fetchval(
         """SELECT json_build_object(
         'shop', (SELECT name FROM identity.shops WHERE id=$1),
+        'code', (SELECT code FROM identity.public_menus WHERE shop_id=$1),
         'categories', COALESCE((SELECT json_agg(c ORDER BY lower(c.name)) FROM
           (SELECT id,name,active,revision FROM identity.categories WHERE shop_id=$1) c),'[]'),
         'products', COALESCE((SELECT json_agg(p ORDER BY lower(p.name)) FROM

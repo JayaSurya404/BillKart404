@@ -9,13 +9,13 @@ async function handle(req: NextRequest) {
       req.headers.get("content-type") !== "application/json")
   )
     return new Response(null, { status: 403 });
-  const menu = action === "menu";
+  const menu = action === "menu" || action === "qr";
   const shop = req.nextUrl.searchParams.get("shop") ?? "";
   if (menu && !/^[a-f0-9-]{36}$/i.test(shop))
     return new Response(null, { status: 400, headers });
   if (
-    !["", "invite", "join", "menu"].includes(action) ||
-    (!post && action && !menu)
+    !["", "invite", "join", "menu", "qr"].includes(action) ||
+    (!post && action && action !== "menu")
   )
     return new Response(null, { status: 404 });
   try {
@@ -28,7 +28,7 @@ async function handle(req: NextRequest) {
     const result = await fetch(
       api +
         "/v1/shops" +
-        (menu ? "/menu?shop_id=" + shop : action ? "/" + action : ""),
+        (menu ? "/" + action + "?shop_id=" + shop : action ? "/" + action : ""),
       {
         method: req.method,
         headers: {

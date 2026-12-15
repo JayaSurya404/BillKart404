@@ -1,0 +1,121 @@
+import asyncio
+from uuid import uuid4
+
+import asyncpg
+import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException
+from main import Settings
+from menu import Category, save_menu
+from public_menu import Sharing, limit, read_menu, share
+from redis.asyncio import Redis
+from shops import save
+from test_menu import dish
+from test_shops import profile
+
+
+async def exercise():
+    settings = Settings()  # pyright: ignore[reportCallIssue] - environment
+    db = await asyncpg.connect(
+        host="127.0.0.1",
+        port=settings.postgres_port,
+        user="bk_identity",
+        database="billkart",
+        password=settings.identity_password.get_secret_value(),
+    )
+    cache = Redis(
+        host="127.0.0.1",
+        port=settings.redis_port,
+        password=settings.redis_password.get_secret_value(),
+    )
+    tx = db.transaction()
+    await tx.start()
+    try:
+        actor = uuid4()
+        await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(actor))
+        ctx = (
+            db,
+            "owner@example.com",
+            AESGCM(bytes.fromhex(settings.shop_key.get_secret_value())),
+        )
+        a, b = profile(), profile()
+        a.paused = True
+        b.name = "Second"
+        for shop in [a, b]:
+            await save(shop, ctx)
+        cat = Category(
+            kind="category", id=uuid4(), name="Tiffin", active=True, revision=0
+        )
+        await save_menu(a.id, cat, ctx)
+        item = dish(cat.id)
+        await save_menu(a.id, item, ctx)
+        on = Sharing(enabled=True)
+        code = (await share(a.id, on, ctx))["code"]
+        other = (await share(b.id, on, ctx))["code"]
+        assert code and other and code != other
+        assert (await share(a.id, on, ctx))["code"] == code
+        expected = {
+            "shop": a.name,
+            "language": "Both",
+            "status": "paused",
+            "items": [
+                {
+                    "name": "Idli",
+                    "category": "Tiffin",
+                    "tamil": "இட்லி",
+                    "price": 2550,
+                    "available": True,
+                }
+            ],
+        }
+        assert await read_menu(db, cache, code) == expected
+        assert 0 < await cache.ttl(f"public:v1:rows:{code}:1") <= 120
+        assert await read_menu(db, cache, code) == expected
+        assert not (await read_menu(db, cache, other))["items"]
+        item.revision = 1
+        item.available = False
+        item.price_paise = 3450
+        await save_menu(a.id, item, ctx)
+        fresh = await read_menu(db, cache, code)
+        assert fresh["items"][0]["price"] == 3450 and not fresh["items"][0]["available"]
+        item.active = False
+        item.revision = 2
+        await save_menu(a.id, item, ctx)
+        assert not (await read_menu(db, cache, code))["items"]
+        item.active = True
+        item.revision = 3
+        await save_menu(a.id, item, ctx)
+        cat.active = False
+        cat.revision = 1
+        await save_menu(a.id, cat, ctx)
+        assert not (await read_menu(db, cache, code))["items"]
+        a.revision = 1
+        a.name = "Changed"
+        a.language = "Tamil"
+        await save(a, ctx)
+        assert (await read_menu(db, cache, code))["language"] == "Tamil"
+        await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(uuid4()))
+        with pytest.raises(HTTPException) as denied:
+            await share(a.id, Sharing(enabled=False), ctx)
+        assert denied.value.status_code == 403
+        assert not await db.fetch("SELECT * FROM identity.public_menus")
+        await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(actor))
+        await share(a.id, Sharing(enabled=False), ctx)
+        with pytest.raises(HTTPException) as revoked:
+            await read_menu(db, cache, code)
+        assert revoked.value.status_code == 404
+        assert (await share(a.id, on, ctx))["code"] != code
+        key = "test:" + str(uuid4())
+        await limit(cache, key, 1)
+        with pytest.raises(HTTPException) as blocked:
+            await limit(cache, key, 1)
+        assert blocked.value.status_code == 429
+        assert 0 < await cache.ttl("public:v1:limit:" + key) <= 60
+    finally:
+        await tx.rollback()
+        await db.close()
+        await cache.aclose()
+
+
+def test_public_menu():
+    asyncio.run(exercise())

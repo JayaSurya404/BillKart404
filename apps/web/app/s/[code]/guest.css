@@ -1,0 +1,183 @@
+.guestMenu {
+  width: min(92%, 700px);
+  margin: auto;
+  padding-bottom: 52px;
+  overflow-wrap: anywhere;
+}
+.guestBar,
+.guestMenu button,
+.foodLine,
+.signLabel,
+.lookup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guestBar {
+  justify-content: space-between;
+  padding: 18px 0;
+}
+.guestMenu .brand {
+  font-size: 22px;
+  letter-spacing: -1px;
+}
+.guestMenu .brand svg {
+  width: 27px;
+}
+.guestMenu button,
+.lookup {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  min-height: 44px;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+.guestMenu button:hover {
+  border-color: var(--green);
+}
+.shopSign {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(20px, 5vw, 34px);
+  background: #073f35;
+  color: white;
+  border-radius: 24px;
+}
+.shopSign:before {
+  content: "";
+  position: absolute;
+  right: -94px;
+  top: -62px;
+  width: 255px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: repeating-radial-gradient(
+    circle,
+    #ffc56525 0 1px,
+    transparent 2px 12px
+  );
+  z-index: -1;
+}
+.signLabel {
+  font-size: 14px;
+  font-weight: 750;
+  color: #ffd486;
+}
+.guestMenu .shopSign h1 {
+  font-size: clamp(28px, 6vw, 40px);
+  line-height: 1.26;
+  margin: 12px 0 20px;
+  letter-spacing: -0.036em;
+}
+.guestMenu:lang(ta) .shopSign h1,
+.guestMenu:lang(ta) h2 {
+  letter-spacing: normal;
+}
+.shopSign .hours {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: #ffe5ba;
+  color: #733507;
+  border-radius: 15px;
+  padding: 6px 12px;
+  font-weight: 750;
+  font-size: 13px;
+}
+.hours svg {
+  flex-shrink: 0;
+}
+.shopSign .open {
+  color: #04593f;
+  background: #cff7e8;
+}
+.guestMenu .lookup {
+  margin-top: 20px;
+  cursor: text;
+  border-radius: 14px;
+  padding: 12px 16px;
+}
+.lookup:focus-within {
+  outline: 2px solid var(--green);
+}
+.guestMenu .lookup input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  color: inherit;
+  outline: none;
+  border: 0;
+  background: transparent;
+}
+.guestMenu .filters {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 14px 6px;
+  margin: 0 -6px;
+}
+.guestMenu .filters button {
+  flex: none;
+  max-width: 100%;
+  line-height: 1.35;
+  text-align: left;
+}
+.guestMenu button[aria-pressed="true"] {
+  background: var(--green);
+  border-color: var(--green);
+  color: white;
+}
+.guestMenu section {
+  margin: 16px 0 32px;
+}
+.guestMenu section h2 {
+  font-size: 21px;
+  margin: 0 0 6px;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+}
+.foodLine {
+  justify-content: space-between;
+  align-items: start;
+  border-bottom: 1px solid var(--line);
+  padding: 17px 0;
+  gap: 14px;
+}
+.foodLine span {
+  display: block;
+  margin-top: 3px;
+  color: #50675f;
+  font-size: 14px;
+}
+.foodLine strong {
+  flex: none;
+  font-size: 18px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.foodLine small {
+  display: inline-block;
+  letter-spacing: normal;
+  text-transform: none;
+  color: #963909;
+  background: #ffebdc;
+  padding: 2px 9px;
+  border-radius: 6px;
+  margin-top: 7px;
+  font-weight: 700;
+}
+.guestMenu .reloadMenu {
+  margin: 28px auto;
+}
+.guestMenu p {
+  text-align: center;
+  padding: 32px 0;
+}

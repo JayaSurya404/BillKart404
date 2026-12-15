@@ -1,0 +1,220 @@
+"use client";
+import { useEffect, useState } from "react";
+import { Languages, Search, Store, Clock3, RefreshCw } from "lucide-react";
+import { Brand } from "../../brand";
+import "./guest.css";
+
+type Dish = {
+  category: string;
+  name: string;
+  tamil: string;
+  price: number;
+  available: boolean;
+};
+type Menu = {
+  shop: string;
+  language: string;
+  status: "open" | "closed" | "paused";
+  items: Dish[];
+};
+const labels = {
+  en: {
+    all: "All",
+    menu: "Menu",
+    open: "Open now",
+    closed: "Closed now",
+    paused: "Orders paused",
+    sold: "Sold out",
+    find: "Search the menu",
+    none: "No matching items",
+    empty: "No items listed yet",
+    missing: "This menu link is unavailable.",
+    limit: "Please wait a minute and retry.",
+    error: "Couldn’t load the menu.",
+    retry: "Refresh",
+    loading: "Loading menu…",
+  },
+  ta: {
+    all: "அனைத்தும்",
+    menu: "உணவுப் பட்டியல்",
+    open: "திறந்துள்ளது",
+    closed: "மூடப்பட்டுள்ளது",
+    paused: "ஆர்டர்கள் தற்காலிகமாக நிறுத்தப்பட்டுள்ளன",
+    sold: "தீர்ந்துவிட்டது",
+    find: "உணவைத் தேடுங்கள்",
+    none: "பொருட்கள் கிடைக்கவில்லை",
+    empty: "இன்னும் பொருட்கள் சேர்க்கப்படவில்லை",
+    missing: "இந்த மெனு இணைப்பு கிடைக்கவில்லை.",
+    limit: "ஒரு நிமிடம் கழித்து முயலவும்.",
+    error: "மெனுவை ஏற்ற முடியவில்லை.",
+    retry: "புதுப்பிக்க",
+    loading: "மெனு ஏற்றப்படுகிறது…",
+  },
+};
+export function GuestMenu({ code }: { code: string }) {
+  const [menu, setMenu] = useState<Menu>();
+  const [lang, language] = useState<"ta" | "en">();
+  const [query, search] = useState("");
+  const [category, select] = useState("");
+  const [error, setError] = useState<"limit" | "missing" | "error">();
+  const [tick, refresh] = useState(0);
+  const locale = lang ?? (menu?.language === "Tamil" ? "ta" : "en");
+  const ta = locale === "ta";
+  const t = labels[locale];
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const res = await fetch("/public-menu/" + encodeURIComponent(code), {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!active) return;
+        if (!res.ok) {
+          setMenu(undefined);
+          setError(
+            res.status === 429
+              ? "limit"
+              : res.status === 404
+                ? "missing"
+                : "error",
+          );
+          return;
+        }
+        const data: Menu = await res.json();
+        if (!active) return;
+        setMenu(data);
+        setError(undefined);
+        select((previous) =>
+          data.items.some((x) => x.category === previous) ? previous : "",
+        );
+        timer = window.setTimeout(() => {
+          if (document.hidden) return;
+          void load();
+        }, 60000);
+      } catch {
+        if (active) {
+          setMenu(undefined);
+          setError("error");
+        }
+      }
+    }
+    function resume() {
+      if (!document.hidden) {
+        clearTimeout(timer);
+        refresh((v) => v + 1);
+      }
+    }
+    void load();
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [code, tick]);
+  const items = menu?.items ?? [];
+  const cats = [...new Set(items.map((d) => d.category))];
+  const visible = items.filter(
+    (d) =>
+      (!category || category === d.category) &&
+      (d.name + " " + d.tamil)
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  return (
+    <main className="guestMenu" lang={locale}>
+      <div className="guestBar">
+        <Brand />
+        <button
+          onClick={() => language(ta ? "en" : "ta")}
+          lang={ta ? "en" : "ta"}
+        >
+          <Languages size={18} />
+          {ta ? "English" : "தமிழ்"}
+        </button>
+      </div>
+      {menu ? (
+        <>
+          <div className="shopSign">
+            <div className="signLabel">
+              <Store size={17} />
+              {t.menu}
+            </div>
+            <h1>{menu.shop}</h1>
+            <span className={"hours " + menu.status}>
+              <Clock3 size={16} />
+              {t[menu.status]}
+            </span>
+          </div>
+          <div className="lookup">
+            <Search size={19} />
+            <input
+              type="search"
+              aria-label={t.find}
+              placeholder={t.find}
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+          </div>
+          <div className="filters">
+            {["", ...cats].map((c) => (
+              <button
+                key={c}
+                aria-pressed={category === c}
+                onClick={() => select(c)}
+              >
+                {c || t.all}
+              </button>
+            ))}
+          </div>
+          {!visible.length && (
+            <p role="status">{items.length ? t.none : t.empty}</p>
+          )}
+          {cats.map((c) => {
+            const rows = visible.filter((d) => d.category === c);
+            if (!rows.length) return null;
+            return (
+              <section key={c}>
+                <h2>{c}</h2>
+                {rows.map((d) => (
+                  <div className="foodLine" key={d.name}>
+                    <div>
+                      <b>{ta && d.tamil ? d.tamil : d.name}</b>
+                      {d.tamil && (
+                        <span lang={ta ? "en" : "ta"}>
+                          {ta ? d.name : d.tamil}
+                        </span>
+                      )}
+                      {!d.available && <small>{t.sold}</small>}
+                    </div>
+                    <strong>
+                      ₹{(d.price / 100).toFixed(d.price % 100 ? 2 : 0)}
+                    </strong>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+        </>
+      ) : (
+        <p role="status">{error ? t[error] : t.loading}</p>
+      )}
+      {(menu || error) && (
+        <button
+          className="reloadMenu"
+          onClick={() => {
+            setError(undefined);
+            refresh((v) => v + 1);
+          }}
+        >
+          <RefreshCw size={16} />
+          {t.retry}
+        </button>
+      )}
+    </main>
+  );
+}
