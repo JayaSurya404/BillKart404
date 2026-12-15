@@ -1,0 +1,157 @@
+"""Local integration smoke test. From the repo root run uv run --frozen python tests/live_queue.py."""
+
+import asyncio
+import subprocess
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+import asyncpg
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from redis.asyncio import Redis
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
+from kitchen import CHANNEL, Action, board
+from main import Settings
+from menu import Category, save_menu
+from public_menu import (
+    CashLine,
+    Counter,
+    Sharing,
+    Submission,
+    counter,
+    share,
+    submit_cash,
+)
+from shops import save
+from test_menu import dish
+from test_shops import profile
+
+
+async def run():
+    cfg = Settings()
+    shop = profile()
+    now = datetime.now(UTC) + timedelta(minutes=330)
+    shop.days = set(range(7))
+    shop.name = "Isolated queue test"
+    shop.opens = (now - timedelta(hours=1)).strftime("%H:%M")
+    shop.closes = (now + timedelta(hours=1)).strftime("%H:%M")
+    actor = uuid4()
+    key = AESGCM(bytes.fromhex(cfg.shop_key.get_secret_value()))
+    async with (
+        asyncpg.create_pool(
+            host="127.0.0.1",
+            port=cfg.postgres_port,
+            user="bk_identity",
+            database="billkart",
+            password=cfg.identity_password.get_secret_value(),
+            min_size=1,
+            max_size=8,
+        ) as pool,
+        Redis(
+            host="127.0.0.1",
+            port=cfg.redis_port,
+            password=cfg.redis_password.get_secret_value(),
+        ) as cache,
+        cache.pubsub() as pub,
+    ):
+
+        async def owner(db):
+            await db.execute(
+                "SELECT set_config('billkart.user_id',$1,true)", str(actor)
+            )
+            return db, "owner@example.com", key
+
+        await pub.subscribe(CHANNEL)
+        async with pool.acquire() as db, db.transaction():
+            ctx = await owner(db)
+            await save(shop, ctx)
+            cat = Category(
+                kind="category", id=uuid4(), name="Test", active=True, revision=0
+            )
+            await save_menu(shop.id, cat, ctx)
+            item = dish(cat.id)
+            await save_menu(shop.id, item, ctx)
+            code = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
+        try:
+
+            async def pay():
+                async with pool.acquire() as db, db.transaction():
+                    ctx = await owner(db)
+                    order = Submission(
+                        attempt=uuid4(),
+                        lines=[
+                            CashLine(id=item.id, quantity=1, price=item.price_paise)
+                        ],
+                    )
+                    ref = (await submit_cash(db, code, order))["reference"]
+                    body = Counter(reference=ref, tender=5000)
+                    receipt = await counter(shop.id, body, ctx)
+                    assert receipt == await counter(shop.id, body, ctx)
+                    return receipt["token"]
+
+            tokens = await asyncio.gather(*(pay() for _ in range(16)))
+            assert sorted(tokens) == list(range(1, 17))
+            async with asyncio.timeout(10):
+                async for event in pub.listen():
+                    if event["type"] == "message" and event["data"].decode() == str(
+                        shop.id
+                    ):
+                        break
+            async with pool.acquire() as db, db.transaction():
+                await owner(db)
+                orders = (await board(db, shop.id))["orders"]
+                assert len(orders) == 16
+                for stage in ["preparing", "ready", "collected"]:
+                    await board(
+                        db,
+                        shop.id,
+                        Action(reference=orders[0]["reference"], stage=stage),
+                    )
+                assert len((await board(db, shop.id))["orders"]) == 15
+            print(
+                "16 unique sequential tokens, retries, Redis delivery and queue transitions passed"
+            )
+        finally:
+            # The application role cannot delete orders. Clean only this run's random fixture.
+            tables = [
+                "queue_events",
+                "token_sequences",
+                "cash_orders",
+                "public_menus",
+                "products",
+                "categories",
+                "settings",
+                "memberships",
+                "events",
+            ]
+            cleanup = "BEGIN; SET LOCAL billkart.user_id='" + str(actor) + "';"
+            for table in tables:
+                cleanup += f"DELETE FROM identity.{table} WHERE shop_id='{shop.id}';"
+            cleanup += f"DELETE FROM identity.shops WHERE id='{shop.id}';COMMIT;"
+            await asyncio.to_thread(
+                subprocess.run,
+                [
+                    "docker",
+                    "compose",
+                    "exec",
+                    "-T",
+                    "postgres",
+                    "psql",
+                    "-Xq",
+                    "-v",
+                    "ON_ERROR_STOP=1",
+                    "-U",
+                    "billkart",
+                    "-d",
+                    "billkart",
+                ],
+                input=cleanup,
+                text=True,
+                check=True,
+            )
+
+
+if __name__ == "__main__":
+    asyncio.run(run())

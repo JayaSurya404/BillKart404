@@ -6,6 +6,8 @@ import asyncpg
 import httpx2
 from fastapi import FastAPI, Response
 from identity import router
+from kitchen import router as kitchen_router
+from kitchen import run_live
 from menu import router as menu_router
 from public_menu import router as public_router
 from pydantic import Field, SecretStr
@@ -61,7 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             host="127.0.0.1",
             port=settings.redis_port,
             password=settings.redis_password.get_secret_value(),
-            max_connections=4,
+            max_connections=12,
             socket_connect_timeout=1,
             socket_timeout=1,
         ) as cache,
@@ -71,7 +73,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.http = http
         app.state.settings = settings
         app.state.cache = cache
-        yield
+        worker = asyncio.create_task(run_live(app.state))
+        try:
+            yield
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
 
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
@@ -79,6 +86,7 @@ app.include_router(router)
 app.include_router(shop_router)
 app.include_router(menu_router)
 app.include_router(public_router)
+app.include_router(kitchen_router)
 
 
 @app.get("/health/live")

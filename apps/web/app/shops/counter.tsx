@@ -117,6 +117,11 @@ export function Counter({ shop, name }: { shop: string; name: string }) {
           ))}
           {order.status === "paid" && (
             <p>
+              {order.token && (
+                <b>
+                  Token #{order.token} · {order.stage} ·{" "}
+                </b>
+              )}
               Tender {rupees(order.tender!)} · Change {rupees(order.change!)}
             </p>
           )}

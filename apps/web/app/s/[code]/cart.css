@@ -129,3 +129,17 @@
 .cashTicket button {
   margin-top: 12px;
 }
+.paidToken {
+  display: grid;
+  justify-items: center;
+  background: #d9f4e7;
+  color: #064e3b;
+  border-radius: 16px;
+  padding: 12px;
+  margin: 14px 0;
+  font-weight: 750;
+}
+.paidToken b {
+  font-size: 56px;
+  line-height: 1.2;
+}

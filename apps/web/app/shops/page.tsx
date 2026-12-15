@@ -281,6 +281,27 @@ export default function Shops() {
                 )}
               </section>
               {current && (
+                <section>
+                  <Link
+                    className="btn small"
+                    href={"/kitchen?shop=" + current.id}
+                  >
+                    Kitchen queue
+                  </Link>
+                </section>
+              )}
+              {list
+                .filter((x) =>
+                  ["manager", "cashier", "kitchen"].includes(x.role),
+                )
+                .map((x) => (
+                  <section key={"queue" + x.id}>
+                    <Link href={"/kitchen?shop=" + x.id}>
+                      Kitchen queue · {x.name}
+                    </Link>
+                  </section>
+                ))}
+              {current && (
                 <Counter
                   key={current.id}
                   shop={current.id}

@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 export type Receipt = {
+  token: number | null;
+  stage: "pending" | "paid" | "preparing" | "ready" | "collected";
   reference: string;
   total: number;
   expires: string;
@@ -111,6 +113,49 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
   }
   const paid = receipt?.status === "paid";
   const expired = receipt?.status === "expired";
+  const finished =
+    expired || (paid && (!receipt?.token || receipt.stage === "collected"));
+  useEffect(() => {
+    if (!ticket || ticket.lines || finished) return;
+    let active = true;
+    const controller = new AbortController();
+    let timer: number;
+    async function status() {
+      try {
+        const response = await fetch(
+          "/public-menu/" + encodeURIComponent(code) + "?action=cash",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(ticket),
+            cache: "no-store",
+            signal: controller.signal,
+          },
+        );
+        if (!response.ok) throw Error();
+        const latest: Receipt = await response.json();
+        if (active) {
+          setReceipt(latest);
+          setError("");
+        }
+      } catch {
+        if (active)
+          setError(
+            ta
+              ? "நிலையை மீண்டும் சரிபார்க்கிறோம்."
+              : "Status refresh delayed. Retrying…",
+          );
+      } finally {
+        if (active) timer = window.setTimeout(status, 6000);
+      }
+    }
+    void status();
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [code, ticket, finished, ta]);
   const panel = ticket ? (
     <section className="cashTicket" aria-live="polite">
       {receipt && (
@@ -128,6 +173,26 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
                   ? "பணம் செலுத்தவில்லை"
                   : "Unpaid · pay at counter"}
           </h2>
+          {paid && receipt.token && (
+            <div className="paidToken">
+              <b>#{receipt.token}</b>
+              {ta
+                ? {
+                    pending: "காத்திருக்கிறது",
+                    paid: "வரிசையில்",
+                    preparing: "தயாராகிறது",
+                    ready: "தயார்",
+                    collected: "வழங்கப்பட்டது",
+                  }[receipt.stage]
+                : {
+                    pending: "Pending",
+                    paid: "In queue",
+                    preparing: "Preparing",
+                    ready: "Ready for pickup",
+                    collected: "Collected",
+                  }[receipt.stage]}
+            </div>
+          )}
           <b>{receipt.reference}</b> · {rupees(receipt.total)}
           {receipt.items.map((x, i) => (
             <div key={i}>
@@ -156,7 +221,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
       )}
       {!receipt && <b>{ta ? "ஆர்டர் நிலை" : "Cash order status"}</b>}
       {error && <div role="alert">{error}</div>}
-      {paid || expired ? (
+      {finished ? (
         <button onClick={dismiss}>{ta ? "முடிந்தது" : "Done"}</button>
       ) : (
         <button disabled={pending} onClick={() => send()}>

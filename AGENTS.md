@@ -1,5 +1,7 @@
 # BillKart engineering agreement
 
+Read docs/master-plan.md and docs/delivery.md at each phase boundary. Use the approved sequence and later owner instructions, without asking the owner to choose routine feature scope. Carry forward unfinished requirements explicitly. Keep the verification, external action and commit gates below.
+
 BillKart serves Indian merchants and guest customers. Read this file and docs/architecture.md before changing scope.
 
 ## Approval boundaries

@@ -150,6 +150,11 @@ async def save(shop: Shop, ctx=shop_context):
     ):
         raise HTTPException(409, "Reload and check ownership or version")
     await db.execute(
+        "UPDATE identity.settings SET token_reset=$2::text::time WHERE shop_id=$1",
+        shop.id,
+        shop.reset,
+    )
+    await db.execute(
         "UPDATE identity.public_menus SET hours=$2::jsonb WHERE shop_id=$1",
         shop.id,
         shop.hours(),

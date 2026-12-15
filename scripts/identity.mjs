@@ -1,5 +1,5 @@
 import { readFileSync, appendFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createDecipheriv } from "node:crypto";
 import { parseEnv } from "node:util";
 import { spawnSync } from "node:child_process";
 const env = parseEnv(readFileSync(".env", "utf8"));
@@ -22,6 +22,7 @@ const sql = [
   "004_public_menu",
   "005_cart",
   "006_cash",
+  "007_kitchen",
 ]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");
@@ -45,3 +46,62 @@ const result = spawnSync(
   },
 );
 process.exitCode = result.status ?? 1;
+// Local migration only. Keep existing encrypted profiles and their reset preferences.
+if (result.status === 0) {
+  const psql = (input) => {
+    const run = spawnSync(
+      "docker",
+      [
+        "compose",
+        "exec",
+        "-T",
+        "postgres",
+        "psql",
+        "-XqAt",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "billkart",
+        "-d",
+        "billkart",
+      ],
+      { input, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    );
+    if (run.status !== 0) throw Error("Could not migrate local token resets");
+    return run.stdout.trim();
+  };
+  const pending = psql(
+    "SELECT shop_id,revision,encode(sealed,'hex') FROM identity.settings WHERE token_reset IS NULL;",
+  );
+  if (pending) {
+    const key = Buffer.from(
+      parseEnv(readFileSync(".env", "utf8")).SHOP_KEY,
+      "hex",
+    );
+    const statements = pending.split(/\r?\n/).map((row) => {
+      const [id, revision, hex] = row.split("|");
+      const data = Buffer.from(hex, "hex");
+      const cipher = createDecipheriv("aes-256-gcm", key, data.subarray(0, 12));
+      cipher.setAAD(Buffer.from(id.replaceAll("-", ""), "hex"));
+      cipher.setAuthTag(data.subarray(-16));
+      const { reset } = JSON.parse(
+        Buffer.concat([
+          cipher.update(data.subarray(12, -16)),
+          cipher.final(),
+        ]).toString(),
+      );
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(reset))
+        throw Error("Invalid reset preference");
+      return (
+        "UPDATE identity.settings SET token_reset='" +
+        reset +
+        "' WHERE shop_id='" +
+        id +
+        "' AND revision=" +
+        revision +
+        " AND token_reset IS NULL;"
+      );
+    });
+    psql("BEGIN;" + statements.join("\n") + "COMMIT;");
+  }
+}

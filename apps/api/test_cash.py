@@ -6,6 +6,7 @@ import asyncpg
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
+from kitchen import Action, board
 from main import Settings
 from menu import Category, save_menu
 from public_menu import (
@@ -67,6 +68,16 @@ async def cash_flow():
         order = Submission(attempt=uuid4(), lines=[line])
         created = await submit_cash(db, code, order)
         assert created["total"] == 5100 and created["status"] == "unpaid"
+        assert created["token"] is None
+        assert not (await board(db, shop.id))["orders"]
+        assert await db.fetchval("""SELECT identity.token_day('2026-12-16 03:59+05:30','04:00')=date '2026-12-15'
+          AND identity.token_day('2026-12-16 04:00+05:30','04:00')=date '2026-12-16'""")
+        kitchen_staff = (db, "kitchen@example.com", key)
+        kitchen_invite = Join(
+            **await invite(
+                Invite(id=shop.id, email=kitchen_staff[1], role="kitchen"), ctx
+            )
+        )
         assert await submit_cash(db, code, order) == created
         lookup = Counter(reference=created["reference"])
         assert await counter(shop.id, lookup, ctx) == created
@@ -100,12 +111,45 @@ async def cash_flow():
             await counter(shop.id, lookup, staff)
         lookup.tender = 10000
         receipt = await counter(shop.id, lookup, staff)
+        assert receipt["token"] == 1 and receipt["stage"] == "paid"
         assert receipt["status"] == "paid" and receipt["change"] == 4900
         assert await counter(shop.id, lookup, staff) == receipt
         lookup.tender = 11000
         with pytest.raises(HTTPException):
             await counter(shop.id, lookup, staff)
+        await switch(uuid4())
+        with pytest.raises(HTTPException):
+            await board(db, shop.id)
+        await join(kitchen_invite, kitchen_staff)
+        view = await board(db, shop.id)
+        assert view["role"] == "kitchen" and len(view["orders"]) == 1
+        assert set(view["orders"][0]) == {
+            "reference",
+            "token",
+            "day",
+            "stage",
+            "received",
+            "items",
+        }
+        assert set(view["orders"][0]["items"][0]) == {"name", "quantity", "category"}
+        with pytest.raises(HTTPException):
+            await counter(shop.id, lookup, kitchen_staff)
+        preparing = Action(reference=lookup.reference, stage="preparing")
+        ready = Action(reference=lookup.reference, stage="ready")
+        collected = Action(reference=lookup.reference, stage="collected")
+        with pytest.raises(HTTPException):
+            await board(db, shop.id, ready)
+        await board(db, shop.id, preparing)
+        with pytest.raises(HTTPException):
+            await board(db, shop.id, preparing)
+        await board(db, shop.id, ready)
+        with pytest.raises(HTTPException):
+            await board(db, shop.id, collected)
         await switch(actor)
+        assert not (await board(db, shop.id, collected))["orders"]
+        assert (await counter(shop.id, Counter(reference=lookup.reference), ctx))[
+            "stage"
+        ] == "collected"
         lookup.tender = 10000
         with pytest.raises(HTTPException):
             await counter(shop.id, lookup, ctx)
