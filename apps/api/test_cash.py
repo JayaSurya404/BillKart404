@@ -1,0 +1,121 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
+from uuid import uuid4
+
+import asyncpg
+import pytest
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException
+from main import Settings
+from menu import Category, save_menu
+from public_menu import (
+    CashLine,
+    Counter,
+    Sharing,
+    Submission,
+    counter,
+    share,
+    submit_cash,
+)
+from pydantic import ValidationError
+from shops import Invite, Join, invite, join, save
+from test_menu import dish
+from test_shops import profile
+
+
+@pytest.mark.parametrize("amount", [True, 0, -1, 1.2, "500"])
+def test_invalid_tender(amount):
+    with pytest.raises(ValidationError):
+        Counter.model_validate({"reference": "0000000000", "tender": amount})
+
+
+async def cash_flow():
+    settings = Settings()  # pyright: ignore[reportCallIssue] - environment
+    db = await asyncpg.connect(
+        host="127.0.0.1",
+        port=settings.postgres_port,
+        user="bk_identity",
+        database="billkart",
+        password=settings.identity_password.get_secret_value(),
+    )
+    tx = db.transaction()
+    await tx.start()
+    try:
+        actor = uuid4()
+
+        async def switch(uid):
+            await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(uid))
+
+        await switch(actor)
+        key = AESGCM(bytes.fromhex(settings.shop_key.get_secret_value()))
+        ctx = (db, "owner@example.com", key)
+        shop = profile()
+        now = datetime.now(UTC) + timedelta(minutes=330)
+        shop.days = set(range(7))
+        shop.opens = (now - timedelta(hours=1)).strftime("%H:%M")
+        shop.closes = (now + timedelta(hours=1)).strftime("%H:%M")
+        await save(shop, ctx)
+        cat = Category(
+            kind="category", id=uuid4(), name="Breakfast", revision=0, active=True
+        )
+        await save_menu(shop.id, cat, ctx)
+        item = dish(cat.id)
+        await save_menu(shop.id, item, ctx)
+        code = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
+        assert code
+        line = CashLine(id=item.id, quantity=2, price=2550)
+        order = Submission(attempt=uuid4(), lines=[line])
+        created = await submit_cash(db, code, order)
+        assert created["total"] == 5100 and created["status"] == "unpaid"
+        assert await submit_cash(db, code, order) == created
+        lookup = Counter(reference=created["reference"])
+        assert await counter(shop.id, lookup, ctx) == created
+        with pytest.raises(HTTPException):
+            await counter(uuid4(), lookup, ctx)
+        line.quantity = 3
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, order)
+        order.attempt = uuid4()
+        item.revision = 1
+        item.price_paise = 2600
+        await save_menu(shop.id, item, ctx)
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, order)
+        line.price = 2600
+        item.revision = 2
+        item.available = False
+        await save_menu(shop.id, item, ctx)
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, order)
+        staff = (db, "staff@example.com", key)
+        token = Join(
+            **await invite(Invite(id=shop.id, email=staff[1], role="cashier"), ctx)
+        )
+        await switch(uuid4())
+        with pytest.raises(HTTPException):
+            await counter(shop.id, lookup, staff)
+        await join(token, staff)
+        lookup.tender = 5099
+        with pytest.raises(HTTPException):
+            await counter(shop.id, lookup, staff)
+        lookup.tender = 10000
+        receipt = await counter(shop.id, lookup, staff)
+        assert receipt["status"] == "paid" and receipt["change"] == 4900
+        assert await counter(shop.id, lookup, staff) == receipt
+        lookup.tender = 11000
+        with pytest.raises(HTTPException):
+            await counter(shop.id, lookup, staff)
+        await switch(actor)
+        lookup.tender = 10000
+        with pytest.raises(HTTPException):
+            await counter(shop.id, lookup, ctx)
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.fetch("SELECT * FROM identity.cash_orders")
+    finally:
+        await tx.rollback()
+        await db.close()
+
+
+def test_cash_flow():
+    asyncio.run(cash_flow())

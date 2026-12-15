@@ -140,7 +140,62 @@ async def public_menu(code: UUID, request: Request, response: Response):
     return await serve(code, request, response, None)
 
 
-async def serve(code: UUID, request: Request, response: Response, cart: Cart | None):
+class CashLine(Line):
+    price: int = Field(strict=True, ge=1, le=99999999)
+
+
+class Submission(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attempt: UUID
+    lines: list[CashLine] | None = Field(default=None, min_length=1, max_length=40)
+
+
+class Counter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reference: str = Field(pattern="^[0-9A-F]{10}$")
+    tender: int | None = Field(default=None, strict=True, ge=1, le=999999999999)
+
+
+async def submit_cash(db, code: UUID, order: Submission):
+    lines = order.model_dump(mode="json")["lines"]
+    data = await db.fetchval(
+        "SELECT identity.cash_submit($1,$2,$3)",
+        code,
+        order.attempt,
+        json.dumps(lines) if lines else None,
+    )
+    if not data:
+        raise HTTPException(409 if lines else 404, "Check the menu and retry")
+    return json.loads(data)
+
+
+@router.post("/v1/public/menu/{code}/cash")
+async def cash_order(
+    code: UUID, order: Submission, request: Request, response: Response
+):
+    return await serve(code, request, response, None, order)
+
+
+@router.post("/v1/shops/counter")
+async def counter(shop_id: UUID, body: Counter, ctx=shop_context):
+    data = await ctx[0].fetchval(
+        "SELECT identity.cash_counter($1,$2,$3)", shop_id, body.reference, body.tender
+    )
+    if not data:
+        raise HTTPException(404, "Reference unavailable")
+    result = json.loads(data)
+    if result.get("conflict"):
+        raise HTTPException(409, "Check amount and reload order")
+    return result
+
+
+async def serve(
+    code: UUID,
+    request: Request,
+    response: Response,
+    cart: Cart | None,
+    order: Submission | None = None,
+):
     response.headers["Cache-Control"] = "no-store"
     cache = request.app.state.cache
     host = request.client.host if request.client else "unknown"
@@ -151,10 +206,15 @@ async def serve(code: UUID, request: Request, response: Response, cart: Cart | N
         await limit(cache, "ip:" + ip, 1200)
         await limit(cache, "visitor:" + visitor, 90)
         await limit(cache, "shop:" + str(code), 3000)
+        if order and order.lines:
+            await limit(cache, "cash:" + visitor, 6)
+            await limit(cache, "cash-shop:" + str(code), 120)
         if cart:
             await limit(cache, "quote:" + visitor, 30)
             await limit(cache, "quote-shop:" + str(code), 600)
         async with request.app.state.identity.acquire(timeout=3) as db:
+            if order:
+                return await submit_cash(db, code, order)
             if cart:
                 return await quote(db, code, cart, datetime.now(UTC))
             return await read_menu(db, cache, code)

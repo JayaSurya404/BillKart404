@@ -1,0 +1,88 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { chromium } from "playwright";
+
+// Isolated local fixture. No owner credentials or changes to an existing shop.
+const shop = randomUUID(),
+  code = randomUUID(),
+  category = randomUUID();
+function fixture(sql) {
+  return execFileSync(
+    "docker",
+    [
+      "compose",
+      "exec",
+      "-T",
+      "postgres",
+      "psql",
+      "-X",
+      "-v",
+      "ON_ERROR_STOP=1",
+      "-qAt",
+      "-U",
+      "billkart",
+      "-d",
+      "billkart",
+    ],
+    {
+      input:
+        "BEGIN; SET LOCAL billkart.user_id='" + shop + "';" + sql + ";COMMIT;",
+      encoding: "utf8",
+    },
+  ).trim();
+}
+const browser = await chromium.launch({ channel: "chrome" });
+let created = false;
+try {
+  fixture(`INSERT INTO identity.shops VALUES('${shop}','Disposable cash test');
+ INSERT INTO identity.categories(shop_id,id,name,active) VALUES('${shop}','${category}','Drinks',true);
+ INSERT INTO identity.products(shop_id,id,category_id,name,tamil,price_paise,available,active)
+ VALUES('${shop}',gen_random_uuid(),'${category}','Coffee','காபி',2250,true,true);
+ INSERT INTO identity.public_menus(shop_id,code,hours)
+ SELECT '${shop}','${code}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
+ 'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
+ FROM (SELECT clock_timestamp() AT TIME ZONE 'Asia/Kolkata' AS local_time) t`);
+  created = true;
+  const context = await browser.newContext({
+    viewport: { width: 320, height: 820 },
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  const click = (name) => page.getByRole("button", { name }).click();
+  await page.goto("http://127.0.0.1:3000/s/" + code);
+  await click("Add Coffee");
+  await click(/Your cart/);
+  await click("Check total");
+  await click(/Place order/);
+  await page.getByText(/Unpaid · pay at counter/).waitFor();
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+    320,
+  );
+  await page.reload();
+  await click("Check order status");
+  await page.getByText(/Unpaid · pay at counter/).waitFor();
+  assert.equal(
+    fixture(
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=2250 AND tender IS NULL`,
+    ),
+    "1",
+  );
+  fixture(
+    `UPDATE identity.cash_orders SET created_at=clock_timestamp()-interval '16 minutes', expires_at=clock_timestamp()-interval '1 minute' WHERE shop_id='${shop}'`,
+  );
+  await click("Check order status");
+  await page.getByText(/Expired · unpaid/).waitFor();
+  await click("Done");
+  console.log("Cash submission, reload, status and expiry passed");
+} finally {
+  if (created)
+    fixture(`DELETE FROM identity.cash_orders WHERE shop_id='${shop}';
+ DELETE FROM identity.public_menus WHERE shop_id='${shop}';
+ DELETE FROM identity.products WHERE shop_id='${shop}';
+ DELETE FROM identity.categories WHERE shop_id='${shop}';
+ DELETE FROM identity.events WHERE shop_id='${shop}';
+ DELETE FROM identity.shops WHERE id='${shop}'`);
+  await browser.close();
+}

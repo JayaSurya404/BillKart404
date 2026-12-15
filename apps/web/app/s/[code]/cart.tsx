@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { ShoppingBag, X } from "lucide-react";
+import { useCash } from "./cash";
 
 export type Dish = {
   id: string;
@@ -38,9 +39,25 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
     queueMicrotask(() => setCounts(restore(key)));
   }, [key]);
   const [temporary, setTemporary] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ items: Dish[]; message: string }>();
+  const [checking, setBusy] = useState(false);
+  const [result, setResult] = useState<{
+    items: Dish[];
+    message: string;
+    valid?: boolean;
+  }>();
   const dialog = useRef<HTMLDialogElement>(null);
+  const cash = useCash(code, ta, () => {
+    dialog.current?.close();
+    setCounts({});
+    setResult(undefined);
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      setTemporary(true);
+    }
+    window.scrollTo(0, 0);
+  });
+  const busy = checking || cash.pending;
   const ids = Object.keys(counts);
   const rows = ids.map((id) => ({
     id,
@@ -149,7 +166,11 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
                 : "Menu changed. Refresh and review the cart."
               : (ta ? "சரிபார்த்த தொகை " : "Verified total ") +
                 money(data.total_paise);
-      setResult({ items, message });
+      setResult({
+        items,
+        message,
+        valid: data.status === "open" && data.total_paise === total,
+      });
     } catch {
       setResult({ items, message: fail });
     } finally {
@@ -225,15 +246,47 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
           </div>
         )}
         <div role="status">{result?.items === items ? result.message : ""}</div>
-        <button
-          className="checkCart"
-          disabled={busy || invalid}
-          onClick={check}
-        >
-          {busy ? "…" : ta ? "தொகையைச் சரிபார்" : "Check total"}
-        </button>
+        {cash.error && <div role="alert">{cash.error}</div>}
+        {cash.ticket ? (
+          <button
+            className="checkCart"
+            disabled={busy}
+            onClick={() => {
+              dialog.current?.close();
+              window.scrollTo(0, 0);
+            }}
+          >
+            {ta ? "ஆர்டர் நிலை" : "View existing cash order"}
+          </button>
+        ) : result?.items === items && result.valid && !invalid ? (
+          <button
+            className="checkCart"
+            disabled={busy}
+            onClick={() =>
+              cash.send(
+                rows.map(({ id, quantity, dish }) => ({
+                  id,
+                  quantity,
+                  price: dish!.price,
+                })),
+              )
+            }
+          >
+            {ta
+              ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
+              : "Place order · Pay cash at counter"}
+          </button>
+        ) : (
+          <button
+            className="checkCart"
+            disabled={busy || invalid}
+            onClick={check}
+          >
+            {busy ? "…" : ta ? "தொகையைச் சரிபார்" : "Check total"}
+          </button>
+        )}
       </dialog>
     </>
   ) : null;
-  return { controls, panel };
+  return { controls, panel, receipt: cash.panel };
 }

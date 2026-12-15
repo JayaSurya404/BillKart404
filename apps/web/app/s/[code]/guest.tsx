@@ -133,6 +133,7 @@ export function GuestMenu({ code }: { code: string }) {
           {ta ? "English" : "தமிழ்"}
         </button>
       </div>
+      {cart.receipt}
       {menu ? (
         <>
           <div className="shopSign">

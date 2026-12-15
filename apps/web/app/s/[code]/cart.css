@@ -115,3 +115,17 @@
     margin-left: auto;
   }
 }
+.guestMenu .cashTicket {
+  background: white;
+  border: 2px solid var(--green);
+  border-radius: 20px;
+  padding: 20px;
+  line-height: 1.8;
+}
+.cashTicket > b {
+  font-size: 22px;
+  letter-spacing: 1px;
+}
+.cashTicket button {
+  margin-top: 12px;
+}

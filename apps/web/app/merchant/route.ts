@@ -9,12 +9,12 @@ async function handle(req: NextRequest) {
       req.headers.get("content-type") !== "application/json")
   )
     return new Response(null, { status: 403 });
-  const menu = action === "menu" || action === "qr";
+  const menu = action === "menu" || action === "qr" || action === "counter";
   const shop = req.nextUrl.searchParams.get("shop") ?? "";
   if (menu && !/^[a-f0-9-]{36}$/i.test(shop))
     return new Response(null, { status: 400, headers });
   if (
-    !["", "invite", "join", "menu", "qr"].includes(action) ||
+    !["", "invite", "join", "menu", "qr", "counter"].includes(action) ||
     (!post && action && action !== "menu")
   )
     return new Response(null, { status: 404 });

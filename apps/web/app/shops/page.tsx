@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft, Store, Clock3, ReceiptText, Users } from "lucide-react";
 import { Brand } from "../brand";
 import "./shops.css";
+import { Counter } from "./counter";
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const categories = [
@@ -279,6 +280,18 @@ export default function Shops() {
                   </form>
                 )}
               </section>
+              {current && (
+                <Counter
+                  key={current.id}
+                  shop={current.id}
+                  name={current.name}
+                />
+              )}
+              {list
+                .filter((x) => ["cashier", "manager"].includes(x.role))
+                .map((x) => (
+                  <Counter key={x.id} shop={x.id} name={x.name} />
+                ))}
             </aside>
             <form onSubmit={submit}>
               <fieldset disabled={busy}>

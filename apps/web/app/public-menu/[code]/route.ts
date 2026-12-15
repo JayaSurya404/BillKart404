@@ -29,7 +29,14 @@ async function handle(
     if (body && body.length > 4096)
       return new Response(null, { status: 413, headers });
     const result = await fetch(
-      api + "/v1/public/menu/" + code + (post ? "/quote" : ""),
+      api +
+        "/v1/public/menu/" +
+        code +
+        (post
+          ? req.nextUrl.searchParams.get("action") === "cash"
+            ? "/cash"
+            : "/quote"
+          : ""),
       {
         method: req.method,
         body,
