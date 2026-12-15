@@ -9,6 +9,7 @@ from identity import router
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
+from shops import router as shop_router
 
 
 class Settings(BaseSettings):
@@ -16,6 +17,7 @@ class Settings(BaseSettings):
     postgres_password: SecretStr = Field(min_length=24)
     redis_password: SecretStr = Field(min_length=24)
     identity_password: SecretStr = Field(min_length=32)
+    shop_key: SecretStr = Field(min_length=64, max_length=64)
     supabase_url: str | None = Field(
         default=None, pattern=r"^https://[a-z0-9]+\.supabase\.co$"
     )
@@ -72,6 +74,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
+app.include_router(shop_router)
 
 
 @app.get("/health/live")

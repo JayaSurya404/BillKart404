@@ -35,5 +35,5 @@ DROP POLICY IF EXISTS own_admin ON identity.administrators;
 CREATE POLICY own_admin ON identity.administrators FOR SELECT TO bk_identity
  USING (user_id = nullif(current_setting('billkart.user_id',true),'')::uuid);
 GRANT USAGE ON SCHEMA identity TO bk_identity;
-GRANT SELECT ON ALL TABLES IN SCHEMA identity TO bk_identity;
+GRANT SELECT ON identity.shops,identity.memberships,identity.administrators TO bk_identity;
 COMMIT;

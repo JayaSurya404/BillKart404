@@ -10,7 +10,14 @@ if (!password) {
 }
 if (!/^[0-9a-f]{64}$/.test(password))
   throw Error("Invalid local identity configuration");
-const sql = readFileSync("database/migrations/001_identity.sql", "utf8");
+if (!env.SHOP_KEY)
+  appendFileSync(
+    ".env",
+    "\nSHOP_KEY=" + randomBytes(32).toString("hex") + "\n",
+  );
+const sql = ["001_identity", "002_shops"]
+  .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
+  .join("\n");
 const result = spawnSync(
   "docker",
   [

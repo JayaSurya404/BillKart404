@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Brand } from "../brand";
 import { Factor } from "./factor";
+import Link from "next/link";
 type Profile = {
   id: string;
   mfa: boolean;
@@ -41,6 +42,9 @@ export default function Account() {
         {profile ? (
           <>
             <p>Signed in as {profile.email}</p>
+            <Link className="btn" href="/shops">
+              Manage shops
+            </Link>
             <details>
               <summary>Account ID</summary>
               <code>{profile.id}</code>

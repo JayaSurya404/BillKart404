@@ -9,6 +9,7 @@ dependencies = [
     "redis",
     "pydantic-settings",
     "httpx2>=2.18.1",
+    "cryptography>=51.0.1",
 ]
 
 [dependency-groups]

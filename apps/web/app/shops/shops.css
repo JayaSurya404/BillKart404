@@ -1,0 +1,176 @@
+.merchant {
+  padding-bottom: 80px;
+}
+.merchant header {
+  justify-content: space-between;
+}
+.merchant header a,
+.merchant h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.merchant main {
+  max-width: 1070px;
+  margin-top: 46px;
+}
+.merchant h1 {
+  font-size: clamp(32px, 5vw, 52px);
+  margin: 10px 0 32px;
+}
+.merchant h2 {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+  margin: 0 0 20px;
+}
+.merchant h2 svg {
+  color: var(--green);
+  width: 21px;
+}
+.workspace {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 28px;
+}
+.workspace section {
+  background: #fff;
+  padding: 26px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.workspace fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+.workspace p {
+  font-size: 14px;
+  margin: 10px 0;
+}
+.workspace label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.workspace input:not([type="checkbox"]),
+.workspace select {
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+  font-weight: 500;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid #8eaaa2;
+  border-radius: 9px;
+  margin: 6px 0 0;
+}
+.workspace input[type="checkbox"] {
+  accent-color: var(--green);
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+.workspace aside form {
+  display: grid;
+  gap: 18px;
+}
+.workspace aside form + form {
+  margin-top: 28px;
+  border-top: 1px solid var(--line);
+  padding-top: 24px;
+}
+.workspace .pair,
+.workspace .times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.workspace .times {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 20px;
+}
+.workspace .week {
+  display: flex;
+  gap: 6px;
+  margin: 18px 0;
+  flex-wrap: wrap;
+}
+.workspace button:not(.btn) {
+  flex: 1;
+  border: 1px solid var(--line);
+  font: inherit;
+  font-weight: 700;
+  font-size: 14px;
+  padding: 11px 8px;
+  cursor: pointer;
+  background: white;
+  color: var(--ink);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.workspace button[aria-pressed="true"] {
+  background: #daf4e7;
+  border-color: var(--green);
+  color: #006545;
+}
+.workspace aside button {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+}
+.workspace button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.workspace .notice {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: white;
+  padding: 12px 18px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  width: max-content;
+  max-width: 92vw;
+}
+.workspace .notice button {
+  min-width: 38px;
+}
+@media (max-width: 850px) {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .workspace aside {
+    display: contents;
+  }
+  .workspace aside section:last-child {
+    order: 2;
+    margin-top: 22px;
+  }
+}
+@media (max-width: 550px) {
+  .workspace section {
+    padding: 18px;
+  }
+  .workspace .pair,
+  .workspace .times {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .merchant main {
+    margin-top: 28px;
+  }
+  .workspace .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
