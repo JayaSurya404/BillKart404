@@ -73,6 +73,12 @@ async def run():
             await save_menu(shop.id, cat, ctx)
             item = dish(cat.id)
             await save_menu(shop.id, item, ctx)
+            large = dish(cat.id)
+            large.parent_id = item.id
+            large.name = "Large"
+            large.tamil = "பெரியது"
+            large.price_paise = 4200
+            await save_menu(shop.id, large, ctx)
             code = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
         try:
 
@@ -82,13 +88,15 @@ async def run():
                     order = Submission(
                         attempt=uuid4(),
                         lines=[
-                            CashLine(id=item.id, quantity=1, price=item.price_paise)
+                            CashLine(id=large.id, quantity=1, price=large.price_paise)
                         ],
                     )
                     ref = (await submit_cash(db, code, order))["reference"]
                     body = Counter(reference=ref, tender=5000)
                     receipt = await counter(shop.id, body, ctx)
                     assert receipt == await counter(shop.id, body, ctx)
+                    assert receipt["items"][0]["name"] == "Idli · Large"
+                    assert receipt["change"] == 800
                     return receipt["token"]
 
             tokens = await asyncio.gather(*(pay() for _ in range(16)))

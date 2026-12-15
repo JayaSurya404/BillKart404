@@ -9,6 +9,7 @@ import "./menu.css";
 type Category = { id: string; revision: number; name: string; active: boolean };
 type Product = Category & {
   category_id: string;
+  parent_id?: string | null;
   tamil: string;
   available: boolean;
   price_paise: number;
@@ -120,7 +121,17 @@ export default function MenuPage() {
         );
       }
       if ("category_id" in saved) {
-        setMenu({ ...menu, products: replace(menu.products, saved) });
+        setMenu({
+          ...menu,
+          products: replace(
+            menu.products.map((p) =>
+              p.parent_id === saved.id
+                ? { ...p, category_id: saved.category_id }
+                : p,
+            ),
+            saved,
+          ),
+        });
         if (edit) {
           setSearch("");
           if (filter) setFilter(saved.category_id);
@@ -159,7 +170,7 @@ export default function MenuPage() {
         ...edit,
         name,
         active,
-        category_id: read("category"),
+        category_id: edit.parent_id ? edit.category_id : read("category"),
         tamil: read("tamil"),
         price_paise,
         available: data.has("available"),
@@ -168,13 +179,21 @@ export default function MenuPage() {
   }
   const products = menu?.products ?? [];
   const categories = menu?.categories ?? [];
-  const visible = products.filter(
-    (p) =>
-      (!filter || filter === p.category_id) &&
-      (p.name + " " + p.tamil)
-        .toLowerCase()
-        .includes(search.trim().toLowerCase()),
-  );
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const parent = (p: Product) =>
+    p.parent_id ? byId.get(p.parent_id) : undefined;
+  const title = (p: Product) =>
+    p.parent_id ? parent(p)?.name + " · " + p.name : p.name;
+  const visible = products
+    .filter(
+      (p) =>
+        (!filter || filter === p.category_id) &&
+        [title(p), p.tamil, parent(p)?.tamil]
+          .join(" ")
+          .toLowerCase()
+          .includes(search.trim().toLowerCase()),
+    )
+    .sort((a, b) => title(a).localeCompare(title(b)));
   const selected = categories.find((c) => c.id === filter);
   const item = edit && "category_id" in edit ? edit : undefined;
   return (
@@ -223,10 +242,16 @@ export default function MenuPage() {
           <form key={edit.id} onSubmit={submit}>
             <fieldset disabled={busy}>
               <h2>
-                {edit.revision ? "Edit" : "Add"} {item ? "product" : "category"}
+                {edit.revision ? "Edit" : "Add"}{" "}
+                {item?.parent_id
+                  ? "variant for " + parent(item)?.name
+                  : item
+                    ? "product"
+                    : "category"}
               </h2>
               <label>
-                {item ? "Product" : "Category"} name
+                {item?.parent_id ? "Variant" : item ? "Product" : "Category"}{" "}
+                name
                 <input
                   autoFocus
                   name="name"
@@ -248,7 +273,11 @@ export default function MenuPage() {
                   </label>
                   <label>
                     Category
-                    <select name="category" defaultValue={item.category_id}>
+                    <select
+                      disabled={!!item.parent_id}
+                      name="category"
+                      defaultValue={item.category_id}
+                    >
                       {categories.map((c) => (
                         <option key={c.id} value={c.id}>
                           {c.name}
@@ -287,12 +316,20 @@ export default function MenuPage() {
                   defaultChecked={edit.active}
                 />{" "}
                 {item
-                  ? "Show on menu when category is visible"
+                  ? item.parent_id
+                    ? "Show when the product and category are visible"
+                    : "Show product and listed variants when category is visible"
                   : "Show category and its listed products"}
               </label>
               <div className="actions">
                 <button className="primary">
-                  {busy ? "Saving…" : item ? "Save product" : "Save category"}
+                  {busy
+                    ? "Saving…"
+                    : item?.parent_id
+                      ? "Save variant"
+                      : item
+                        ? "Save product"
+                        : "Save category"}
                 </button>
                 <button
                   type="button"
@@ -378,10 +415,32 @@ export default function MenuPage() {
                     {rows.map((p) => (
                       <div key={p.id} className="dish">
                         <div>
-                          <b>{p.name}</b>
+                          <b>{title(p)}</b>
                           {p.tamil && <span lang="ta">{p.tamil}</span>}
-                          {(!p.active || !c.active) && (
+                          {(!p.active ||
+                            !c.active ||
+                            parent(p)?.active === false) && (
                             <small>Hidden from menu</small>
+                          )}
+                          {!p.parent_id && (
+                            <button
+                              className="variant"
+                              disabled={busy}
+                              aria-label={"Add variant for " + p.name}
+                              onClick={() =>
+                                start({
+                                  ...fresh(),
+                                  parent_id: p.id,
+                                  category_id: p.category_id,
+                                  tamil: "",
+                                  price_paise: p.price_paise,
+                                  available: true,
+                                })
+                              }
+                            >
+                              <Plus size={14} />
+                              Variant
+                            </button>
                           )}
                         </div>
                         <b>₹{money(p.price_paise)}</b>
@@ -391,7 +450,7 @@ export default function MenuPage() {
                           aria-label={
                             (p.available
                               ? "Mark sold out: "
-                              : "Mark available: ") + p.name
+                              : "Mark available: ") + title(p)
                           }
                           onClick={() =>
                             save({ ...p, available: !p.available })
@@ -401,7 +460,7 @@ export default function MenuPage() {
                         </button>
                         <button
                           disabled={busy}
-                          aria-label={"Edit " + p.name}
+                          aria-label={"Edit " + title(p)}
                           onClick={() => start(p)}
                         >
                           <Pencil size={15} /> Edit

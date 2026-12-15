@@ -10,11 +10,13 @@ from kitchen import Action, board
 from main import Settings
 from menu import Category, save_menu
 from public_menu import (
+    Cart,
     CashLine,
     Counter,
     Sharing,
     Submission,
     counter,
+    quote,
     share,
     submit_cash,
 )
@@ -51,7 +53,8 @@ async def cash_flow():
         key = AESGCM(bytes.fromhex(settings.shop_key.get_secret_value()))
         ctx = (db, "owner@example.com", key)
         shop = profile()
-        now = datetime.now(UTC) + timedelta(minutes=330)
+        instant = datetime.now(UTC)
+        now = instant + timedelta(minutes=330)
         shop.days = set(range(7))
         shop.opens = (now - timedelta(hours=1)).strftime("%H:%M")
         shop.closes = (now + timedelta(hours=1)).strftime("%H:%M")
@@ -64,11 +67,28 @@ async def cash_flow():
         await save_menu(shop.id, item, ctx)
         code = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
         assert code
-        line = CashLine(id=item.id, quantity=2, price=2550)
-        order = Submission(attempt=uuid4(), lines=[line])
+        mini = dish(cat.id)
+        mini.parent_id = item.id
+        mini.name = "Mini"
+        mini.tamil = "மினி"
+        mini.price_paise = 1275
+        await save_menu(shop.id, mini, ctx)
+        line = CashLine(id=item.id, quantity=1, price=2550)
+        small = CashLine(id=mini.id, quantity=2, price=1275)
+        order = Submission(attempt=uuid4(), lines=[line, small])
+        cart = Cart(lines=[small])
+        assert (await quote(db, code, cart, instant))["total_paise"] == 2550
+        small.price = 100
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, order)
+        small.price = 1275
         created = await submit_cash(db, code, order)
         assert created["total"] == 5100 and created["status"] == "unpaid"
         assert created["token"] is None
+        assert any(
+            x["name"] == "Idli · Mini" and x["tamil"] == "இட்லி · மினி"
+            for x in created["items"]
+        )
         assert not (await board(db, shop.id))["orders"]
         assert await db.fetchval("""SELECT identity.token_day('2026-12-16 03:59+05:30','04:00')=date '2026-12-15'
           AND identity.token_day('2026-12-16 04:00+05:30','04:00')=date '2026-12-16'""")
@@ -98,6 +118,20 @@ async def cash_flow():
         await save_menu(shop.id, item, ctx)
         with pytest.raises(HTTPException):
             await submit_cash(db, code, order)
+        assert (await quote(db, code, cart, instant))["total_paise"] == 2550
+        mini.revision = 1
+        mini.available = False
+        await save_menu(shop.id, mini, ctx)
+        assert (await quote(db, code, cart, instant))["status"] == "unavailable"
+        mini.revision = 2
+        mini.available = True
+        await save_menu(shop.id, mini, ctx)
+        item.revision = 3
+        item.active = False
+        await save_menu(shop.id, item, ctx)
+        assert (await quote(db, code, cart, instant))["status"] == "unavailable"
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, Submission(attempt=uuid4(), lines=[small]))
         staff = (db, "staff@example.com", key)
         token = Join(
             **await invite(Invite(id=shop.id, email=staff[1], role="cashier"), ctx)
@@ -123,6 +157,7 @@ async def cash_flow():
         await join(kitchen_invite, kitchen_staff)
         view = await board(db, shop.id)
         assert view["role"] == "kitchen" and len(view["orders"]) == 1
+        assert any(x["name"] == "Idli · Mini" for x in view["orders"][0]["items"])
         assert set(view["orders"][0]) == {
             "reference",
             "token",

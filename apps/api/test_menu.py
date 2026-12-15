@@ -80,6 +80,25 @@ async def exercise_menu():
         assert not result["categories"][0]["active"]
         assert not result["products"][0]["available"]
         assert result["products"][0]["price_paise"] == 3000
+        variant = dish(cat.id)
+        variant.parent_id = item.id
+        variant.name = "Large"
+        await save_menu(shop.id, variant, ctx)
+        duplicate = variant.model_copy(update={"id": uuid4(), "name": "large"})
+        with pytest.raises(HTTPException) as conflict:
+            await save_menu(shop.id, duplicate, ctx)
+        assert conflict.value.status_code == 409
+        duplicate.parent_id = variant.id
+        with pytest.raises(HTTPException) as nested:
+            await save_menu(shop.id, duplicate, ctx)
+        assert nested.value.status_code == 422
+        moved = cat.model_copy(update={"id": uuid4(), "name": "Dinner", "revision": 0})
+        await save_menu(shop.id, moved, ctx)
+        item.revision = 2
+        item.category_id = moved.id
+        await save_menu(shop.id, item, ctx)
+        rows = (await menu(shop.id, ctx))["products"]
+        assert len(rows) == 2 and all(p["category_id"] == str(moved.id) for p in rows)
         staff = (db, "staff@example.com", key)
         token = Join(
             **await invite(Invite(id=shop.id, email=staff[1], role="cashier"), ctx)
@@ -91,6 +110,11 @@ async def exercise_menu():
         with pytest.raises(HTTPException) as cross:
             await save_menu(other.id, dish(cat.id), staff)
         assert cross.value.status_code == 422
+        await save_menu(other.id, moved, staff)
+        variant.category_id = moved.id
+        with pytest.raises(HTTPException) as foreign:
+            await save_menu(other.id, variant, staff)
+        assert foreign.value.status_code == 422
         with pytest.raises(HTTPException):
             await menu(shop.id, staff)
         await join(token, staff)
@@ -100,7 +124,9 @@ async def exercise_menu():
         with pytest.raises(HTTPException):
             await save_menu(shop.id, item, staff)
         assert not await db.fetch("SELECT * FROM identity.products")
-        assert not await db.fetch("SELECT * FROM identity.categories")
+        assert not await db.fetch(
+            "SELECT * FROM identity.categories WHERE shop_id=$1", shop.id
+        )
         assert (
             await db.execute("UPDATE identity.products SET available=true")
             == "UPDATE 0"

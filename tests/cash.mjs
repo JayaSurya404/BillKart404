@@ -39,6 +39,9 @@ try {
  INSERT INTO identity.categories(shop_id,id,name,active) VALUES('${shop}','${category}','Drinks',true);
  INSERT INTO identity.products(shop_id,id,category_id,name,tamil,price_paise,available,active)
  VALUES('${shop}',gen_random_uuid(),'${category}','Coffee','காபி',2250,true,true);
+ INSERT INTO identity.products(shop_id,id,category_id,parent_id,name,tamil,price_paise,available,active)
+ SELECT shop_id,gen_random_uuid(),category_id,id,'Large','பெரியது',3500,true,true
+ FROM identity.products WHERE shop_id='${shop}';
  INSERT INTO identity.public_menus(shop_id,code,hours)
  SELECT '${shop}','${code}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
@@ -51,7 +54,8 @@ try {
   page.setDefaultTimeout(8000);
   const click = (name) => page.getByRole("button", { name }).click();
   await page.goto("http://127.0.0.1:3000/s/" + code);
-  await click("Add Coffee");
+  await click(/^Add Coffee$/);
+  await click("Add Coffee · Large");
   await click(/Your cart/);
   await click("Check total");
   await click(/Place order/);
@@ -65,7 +69,7 @@ try {
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
     fixture(
-      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=2250 AND tender IS NULL`,
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=5750 AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
     ),
     "1",
   );

@@ -25,6 +25,7 @@ class Category(Record):
 class Product(Record):
     kind: Literal["product"]
     category_id: UUID
+    parent_id: UUID | None = None
     name: str = Field(min_length=1, max_length=80)
     tamil: str = Field(max_length=120)
     price_paise: int = Field(strict=True, ge=1, le=99999999)
@@ -51,7 +52,7 @@ async def menu(shop_id: UUID, ctx=shop_context):
         'categories', COALESCE((SELECT json_agg(c ORDER BY lower(c.name)) FROM
           (SELECT id,name,active,revision FROM identity.categories WHERE shop_id=$1) c),'[]'),
         'products', COALESCE((SELECT json_agg(p ORDER BY lower(p.name)) FROM
-          (SELECT id,category_id,name,tamil,price_paise,available,active,revision
+          (SELECT id,category_id,parent_id,name,tamil,price_paise,available,active,revision
            FROM identity.products WHERE shop_id=$1) p),'[]'))""",
         shop_id,
     )
@@ -74,12 +75,13 @@ async def save_menu(shop_id: UUID, entry: Category | Product, ctx=shop_context):
             entry.tamil,
             entry.price_paise,
             entry.available,
+            entry.parent_id,
         )
-        insert = """INSERT INTO identity.products(shop_id,id,name,active,category_id,tamil,price_paise,available)
-                    VALUES($1,$2,$3,$4,$5,$6,$7,$8)"""
+        insert = """INSERT INTO identity.products(shop_id,id,name,active,category_id,tamil,price_paise,available,parent_id)
+                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)"""
         update = """UPDATE identity.products SET name=$3,active=$4,category_id=$5,tamil=$6,
                     price_paise=$7,available=$8,revision=revision+1
-                    WHERE shop_id=$1 AND id=$2 AND revision=$9"""
+                    WHERE shop_id=$1 AND id=$2 AND parent_id IS NOT DISTINCT FROM $9 AND revision=$10"""
     try:
         async with db.transaction():
             if entry.revision:
@@ -91,7 +93,7 @@ async def save_menu(shop_id: UUID, entry: Category | Product, ctx=shop_context):
     except asyncpg.UniqueViolationError:
         raise HTTPException(409, "Duplicate name or ID") from None
     except asyncpg.ForeignKeyViolationError:
-        raise HTTPException(422, "Unknown category") from None
+        raise HTTPException(422, "Unknown category or parent product") from None
     if not rev:
         raise HTTPException(409, "Reload to get the latest version")
     return {"id": entry.id, "revision": rev}
