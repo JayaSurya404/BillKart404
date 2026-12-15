@@ -4,13 +4,8 @@ import { Languages, Search, Store, Clock3, RefreshCw } from "lucide-react";
 import { Brand } from "../../brand";
 import "./guest.css";
 
-type Dish = {
-  category: string;
-  name: string;
-  tamil: string;
-  price: number;
-  available: boolean;
-};
+import { useCart, type Dish } from "./cart";
+import "./cart.css";
 type Menu = {
   shop: string;
   language: string;
@@ -117,6 +112,7 @@ export function GuestMenu({ code }: { code: string }) {
     };
   }, [code, tick]);
   const items = menu?.items ?? [];
+  const cart = useCart(code, items, ta);
   const cats = [...new Set(items.map((d) => d.category))];
   const visible = items.filter(
     (d) =>
@@ -181,7 +177,7 @@ export function GuestMenu({ code }: { code: string }) {
               <section key={c}>
                 <h2>{c}</h2>
                 {rows.map((d) => (
-                  <div className="foodLine" key={d.name}>
+                  <div className="foodLine" key={d.id}>
                     <div>
                       <b>{ta && d.tamil ? d.tamil : d.name}</b>
                       {d.tamil && (
@@ -191,9 +187,12 @@ export function GuestMenu({ code }: { code: string }) {
                       )}
                       {!d.available && <small>{t.sold}</small>}
                     </div>
-                    <strong>
-                      ₹{(d.price / 100).toFixed(d.price % 100 ? 2 : 0)}
-                    </strong>
+                    <div className="dishPrice">
+                      <strong>
+                        ₹{(d.price / 100).toFixed(d.price % 100 ? 2 : 0)}
+                      </strong>
+                      {cart.controls(d)}
+                    </div>
                   </div>
                 ))}
               </section>
@@ -215,6 +214,7 @@ export function GuestMenu({ code }: { code: string }) {
           {t.retry}
         </button>
       )}
+      {menu && cart.panel}
     </main>
   );
 }

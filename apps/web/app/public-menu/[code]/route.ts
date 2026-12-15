@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { api } from "../../auth/client";
+import { api, origin } from "../../auth/client";
 
-export async function GET(
+async function handle(
   req: NextRequest,
   { params }: { params: Promise<{ code: string }> },
 ) {
@@ -16,12 +16,32 @@ export async function GET(
   const session =
     cookie && /^[a-f0-9-]{36}$/.test(cookie) ? cookie : crypto.randomUUID();
   try {
-    const result = await fetch(api + "/v1/public/menu/" + code, {
-      headers: { "X-Menu-Session": session },
-      cache: "no-store",
-      redirect: "error",
-      signal: AbortSignal.timeout(5500),
-    });
+    const post = req.method === "POST";
+    if (
+      post &&
+      (req.headers.get("origin") !== origin ||
+        req.headers.get("content-type") !== "application/json")
+    )
+      return new Response(null, { status: 403, headers });
+    if (post && Number(req.headers.get("content-length")) > 4096)
+      return new Response(null, { status: 413, headers });
+    const body = post ? await req.text() : undefined;
+    if (body && body.length > 4096)
+      return new Response(null, { status: 413, headers });
+    const result = await fetch(
+      api + "/v1/public/menu/" + code + (post ? "/quote" : ""),
+      {
+        method: req.method,
+        body,
+        headers: {
+          "X-Menu-Session": session,
+          "Content-Type": "application/json",
+        },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(5500),
+      },
+    );
     const response = new NextResponse(result.ok ? await result.text() : null, {
       status: result.status,
       headers: { ...headers, "Content-Type": "application/json" },
@@ -40,3 +60,4 @@ export async function GET(
     return new Response(null, { status: 503, headers });
   }
 }
+export { handle as GET, handle as POST };

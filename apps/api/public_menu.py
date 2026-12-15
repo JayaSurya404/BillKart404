@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from menu import require_owner
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from redis.exceptions import RedisError
 from shops import Shop, scheduled, shop_context
 
@@ -59,31 +59,88 @@ async def read_menu(db, cache, code: UUID):
         head = await db.fetchrow("SELECT * FROM identity.menu_head($1)", code)
         if not head:
             raise HTTPException(404, "Menu unavailable")
-        key = f"public:v1:rows:{code}:{head['version']}"
+        key = f"public:v2:rows:{code}:{head['version']}"
         rows = await cache.get(key)
         if rows is None:
             rows = await db.fetchval(
-                "SELECT identity.menu_rows($1,$2)", code, head["version"]
+                "SELECT identity.menu_items($1,$2,NULL)", code, head["version"]
             )
             if rows is None:
                 continue
             if len(rows.encode()) <= 262144:
                 await cache.set(key, rows, ex=120)
         hours = json.loads(head["hours"])
-        opened = scheduled(
-            datetime.now(UTC), hours["days"], hours["opens"], hours["closes"]
-        )
         return {
             "shop": head["title"],
-            "status": "paused" if hours["paused"] else "open" if opened else "closed",
+            "status": shop_status(hours, datetime.now(UTC)),
             "language": hours["language"],
             "items": json.loads(rows),
         }
     raise HTTPException(503, "Menu changing. Retry")
 
 
+def shop_status(hours, at):
+    if hours["paused"]:
+        return "paused"
+    return (
+        "open"
+        if scheduled(at, hours["days"], hours["opens"], hours["closes"])
+        else "closed"
+    )
+
+
+class Line(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    quantity: int = Field(strict=True, ge=1, le=99)
+
+
+class Cart(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lines: list[Line] = Field(min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def unique(self):
+        if len({line.id for line in self.lines}) != len(self.lines):
+            raise ValueError("Duplicate product")
+        return self
+
+
+async def quote(db, code: UUID, cart: Cart, at: datetime):
+    ids = [line.id for line in cart.lines]
+    row = await db.fetchrow(
+        """SELECT hours,identity.menu_items($1,version,$2) AS products
+        FROM identity.menu_head($1)""",
+        code,
+        ids,
+    )
+    if not row:
+        raise HTTPException(404, "Menu unavailable")
+    status = shop_status(json.loads(row["hours"]), at)
+    prices = {
+        p["id"]: p["price"] for p in json.loads(row["products"]) if p["available"]
+    }
+    if len(prices) != len(ids):
+        return {"status": "unavailable", "total_paise": None}
+    if status != "open":
+        return {"status": status, "total_paise": None}
+    return {
+        "status": "open",
+        "total_paise": sum(prices[str(line.id)] * line.quantity for line in cart.lines),
+    }
+
+
+@router.post("/v1/public/menu/{code}/quote")
+async def check_cart(code: UUID, cart: Cart, request: Request, response: Response):
+    return await serve(code, request, response, cart)
+
+
 @router.get("/v1/public/menu/{code}")
 async def public_menu(code: UUID, request: Request, response: Response):
+    return await serve(code, request, response, None)
+
+
+async def serve(code: UUID, request: Request, response: Response, cart: Cart | None):
     response.headers["Cache-Control"] = "no-store"
     cache = request.app.state.cache
     host = request.client.host if request.client else "unknown"
@@ -94,7 +151,12 @@ async def public_menu(code: UUID, request: Request, response: Response):
         await limit(cache, "ip:" + ip, 1200)
         await limit(cache, "visitor:" + visitor, 90)
         await limit(cache, "shop:" + str(code), 3000)
+        if cart:
+            await limit(cache, "quote:" + visitor, 30)
+            await limit(cache, "quote-shop:" + str(code), 600)
         async with request.app.state.identity.acquire(timeout=3) as db:
+            if cart:
+                return await quote(db, code, cart, datetime.now(UTC))
             return await read_menu(db, cache, code)
     except (TimeoutError, RedisError, OSError):
         raise HTTPException(503, "Menu temporarily unavailable") from None

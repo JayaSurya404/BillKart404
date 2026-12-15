@@ -1,4 +1,5 @@
 import asyncio
+from datetime import datetime
 from uuid import uuid4
 
 import asyncpg
@@ -7,7 +8,8 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from main import Settings
 from menu import Category, save_menu
-from public_menu import Sharing, limit, read_menu, share
+from public_menu import Cart, Line, Sharing, limit, quote, read_menu, share
+from pydantic import ValidationError
 from redis.asyncio import Redis
 from shops import save
 from test_menu import dish
@@ -60,6 +62,7 @@ async def exercise():
             "status": "paused",
             "items": [
                 {
+                    "id": str(item.id),
                     "name": "Idli",
                     "category": "Tiffin",
                     "tamil": "இட்லி",
@@ -69,7 +72,24 @@ async def exercise():
             ],
         }
         assert await read_menu(db, cache, code) == expected
-        assert 0 < await cache.ttl(f"public:v1:rows:{code}:1") <= 120
+        assert 0 < await cache.ttl(f"public:v2:rows:{code}:1") <= 120
+        cart = Cart(lines=[Line(id=item.id, quantity=3)])
+        evening = datetime.fromisoformat("2026-12-13T21:00:00+05:30")
+        assert (await quote(db, code, cart, evening))["status"] == "paused"
+        assert (await quote(db, other, cart, evening))["status"] == "unavailable"
+        a.paused = False
+        a.revision = 1
+        await save(a, ctx)
+        assert await quote(db, code, cart, evening) == {
+            "status": "open",
+            "total_paise": 7650,
+        }
+        assert (await quote(db, code, cart, evening.replace(hour=12)))[
+            "status"
+        ] == "closed"
+        a.paused = True
+        a.revision = 2
+        await save(a, ctx)
         assert await read_menu(db, cache, code) == expected
         assert not (await read_menu(db, cache, other))["items"]
         item.revision = 1
@@ -77,6 +97,7 @@ async def exercise():
         item.price_paise = 3450
         await save_menu(a.id, item, ctx)
         fresh = await read_menu(db, cache, code)
+        assert (await quote(db, code, cart, evening))["status"] == "unavailable"
         assert fresh["items"][0]["price"] == 3450 and not fresh["items"][0]["available"]
         item.active = False
         item.revision = 2
@@ -89,7 +110,7 @@ async def exercise():
         cat.revision = 1
         await save_menu(a.id, cat, ctx)
         assert not (await read_menu(db, cache, code))["items"]
-        a.revision = 1
+        a.revision = 3
         a.name = "Changed"
         a.language = "Tamil"
         await save(a, ctx)
@@ -104,6 +125,8 @@ async def exercise():
         with pytest.raises(HTTPException) as revoked:
             await read_menu(db, cache, code)
         assert revoked.value.status_code == 404
+        with pytest.raises(HTTPException):
+            await quote(db, code, cart, evening)
         assert (await share(a.id, on, ctx))["code"] != code
         key = "test:" + str(uuid4())
         await limit(cache, key, 1)
@@ -119,3 +142,21 @@ async def exercise():
 
 def test_public_menu():
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("bad", [0, -1, 100, True, "1", 1.5])
+def test_bad_quantity(bad):
+    with pytest.raises(ValidationError):
+        Cart.model_validate({"lines": [{"id": uuid4(), "quantity": bad}]})
+
+
+def test_cart_shape():
+    line = {"id": uuid4(), "quantity": 1}
+    for lines in (
+        [],
+        [line, line],
+        [{**line, "price": 1}],
+        [{"id": uuid4(), "quantity": 1} for _ in range(41)],
+    ):
+        with pytest.raises(ValidationError):
+            Cart.model_validate({"lines": lines})

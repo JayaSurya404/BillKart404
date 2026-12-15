@@ -15,7 +15,13 @@ if (!env.SHOP_KEY)
     ".env",
     "\nSHOP_KEY=" + randomBytes(32).toString("hex") + "\n",
   );
-const sql = ["001_identity", "002_shops", "003_menu", "004_public_menu"]
+const sql = [
+  "001_identity",
+  "002_shops",
+  "003_menu",
+  "004_public_menu",
+  "005_cart",
+]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");
 const result = spawnSync(
