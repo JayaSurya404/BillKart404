@@ -218,6 +218,16 @@ export default function Shops() {
                       Payment verification ·{" "}
                       {current.verification?.replaceAll("_", " ")}
                     </p>
+                    <Link
+                      className="btn small"
+                      onClick={(event) => {
+                        if (dirty && !confirm("Discard unsaved changes?"))
+                          event.preventDefault();
+                      }}
+                      href={"/menu?shop=" + current.id}
+                    >
+                      Manage menu
+                    </Link>
                   </>
                 )}
               </section>

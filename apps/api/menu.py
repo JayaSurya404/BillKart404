@@ -1,0 +1,96 @@
+import json
+from typing import Literal
+from uuid import UUID
+
+import asyncpg
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from shops import shop_context
+
+router = APIRouter(prefix="/v1/shops/menu")
+
+
+class Record(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: UUID
+    revision: int = Field(strict=True, ge=0, le=2147483646)
+    active: StrictBool
+
+
+class Category(Record):
+    kind: Literal["category"]
+    name: str = Field(min_length=1, max_length=60)
+
+
+class Product(Record):
+    kind: Literal["product"]
+    category_id: UUID
+    name: str = Field(min_length=1, max_length=80)
+    tamil: str = Field(max_length=120)
+    price_paise: int = Field(strict=True, ge=1, le=99999999)
+    available: StrictBool
+
+
+async def require_owner(db, shop_id):
+    if not await db.fetchval(
+        "SELECT true FROM identity.memberships WHERE shop_id=$1 AND role='owner'",
+        shop_id,
+    ):
+        raise HTTPException(403, "Shop owner required")
+
+
+@router.get("")
+async def menu(shop_id: UUID, ctx=shop_context):
+    db = ctx[0]
+    await require_owner(db, shop_id)
+    # Read both lists in the same PostgreSQL snapshot.
+    data = await db.fetchval(
+        """SELECT json_build_object(
+        'shop', (SELECT name FROM identity.shops WHERE id=$1),
+        'categories', COALESCE((SELECT json_agg(c ORDER BY lower(c.name)) FROM
+          (SELECT id,name,active,revision FROM identity.categories WHERE shop_id=$1) c),'[]'),
+        'products', COALESCE((SELECT json_agg(p ORDER BY lower(p.name)) FROM
+          (SELECT id,category_id,name,tamil,price_paise,available,active,revision
+           FROM identity.products WHERE shop_id=$1) p),'[]'))""",
+        shop_id,
+    )
+    return json.loads(data)
+
+
+@router.post("")
+async def save_menu(shop_id: UUID, entry: Category | Product, ctx=shop_context):
+    db = ctx[0]
+    await require_owner(db, shop_id)
+    args = (shop_id, entry.id, entry.name, entry.active)
+    if isinstance(entry, Category):
+        insert = "INSERT INTO identity.categories(shop_id,id,name,active) VALUES($1,$2,$3,$4)"
+        update = """UPDATE identity.categories SET name=$3,active=$4,revision=revision+1
+                    WHERE shop_id=$1 AND id=$2 AND revision=$5"""
+    else:
+        args = (
+            *args,
+            entry.category_id,
+            entry.tamil,
+            entry.price_paise,
+            entry.available,
+        )
+        insert = """INSERT INTO identity.products(shop_id,id,name,active,category_id,tamil,price_paise,available)
+                    VALUES($1,$2,$3,$4,$5,$6,$7,$8)"""
+        update = """UPDATE identity.products SET name=$3,active=$4,category_id=$5,tamil=$6,
+                    price_paise=$7,available=$8,revision=revision+1
+                    WHERE shop_id=$1 AND id=$2 AND revision=$9"""
+    try:
+        async with db.transaction():
+            if entry.revision:
+                rev = await db.fetchval(
+                    update + " RETURNING revision", *args, entry.revision
+                )
+            else:
+                rev = await db.fetchval(insert + " RETURNING revision", *args)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, "Duplicate name or ID") from None
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(422, "Unknown category") from None
+    if not rev:
+        raise HTTPException(409, "Reload to get the latest version")
+    return {"id": entry.id, "revision": rev}

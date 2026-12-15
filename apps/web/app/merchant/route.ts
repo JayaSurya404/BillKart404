@@ -9,7 +9,14 @@ async function handle(req: NextRequest) {
       req.headers.get("content-type") !== "application/json")
   )
     return new Response(null, { status: 403 });
-  if (!["", "invite", "join"].includes(action) || (!post && action))
+  const menu = action === "menu";
+  const shop = req.nextUrl.searchParams.get("shop") ?? "";
+  if (menu && !/^[a-f0-9-]{36}$/i.test(shop))
+    return new Response(null, { status: 400, headers });
+  if (
+    !["", "invite", "join", "menu"].includes(action) ||
+    (!post && action && !menu)
+  )
     return new Response(null, { status: 404 });
   try {
     const auth = await client();
@@ -19,7 +26,9 @@ async function handle(req: NextRequest) {
     if (body && body.length > 4096)
       return new Response(null, { status: 413, headers });
     const result = await fetch(
-      api + "/v1/shops" + (action ? "/" + action : ""),
+      api +
+        "/v1/shops" +
+        (menu ? "/menu?shop_id=" + shop : action ? "/" + action : ""),
       {
         method: req.method,
         headers: {
