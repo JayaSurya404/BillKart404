@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Languages, Search, Store, Clock3, RefreshCw } from "lucide-react";
+import Image from "next/image";
 import { Brand } from "../../brand";
 import "./guest.css";
 
@@ -179,7 +180,21 @@ export function GuestMenu({ code }: { code: string }) {
                 <h2>{c}</h2>
                 {rows.map((d) => (
                   <div className="foodLine" key={d.id}>
-                    <div>
+                    <div className="foodInfo">
+                      {d.image_id && (
+                        <Image
+                          key={d.image_id}
+                          className="foodPhoto"
+                          src={"/public-menu/" + code + "?image=" + d.image_id}
+                          alt=""
+                          width={84}
+                          height={84}
+                          unoptimized
+                          onError={(e) => {
+                            e.currentTarget.hidden = true;
+                          }}
+                        />
+                      )}
                       <b>{ta && d.tamil ? d.tamil : d.name}</b>
                       {d.tamil && (
                         <span lang={ta ? "en" : "ta"}>

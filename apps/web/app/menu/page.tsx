@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
 import { Brand } from "../brand";
+import { PhotoEditor } from "./photo";
 import { ShopQR } from "./qr";
 import "./menu.css";
 
@@ -10,12 +11,16 @@ type Category = { id: string; revision: number; name: string; active: boolean };
 type Product = Category & {
   category_id: string;
   parent_id?: string | null;
+  image_id?: string | null;
   weight_grams?: number | null;
   tamil: string;
   available: boolean;
   price_paise: number;
 };
-type Modifier = Omit<Product, "category_id" | "parent_id" | "weight_grams"> & {
+type Modifier = Omit<
+  Product,
+  "category_id" | "parent_id" | "weight_grams" | "image_id"
+> & {
   product_id: string;
 };
 type Menu = {
@@ -45,6 +50,7 @@ async function request(entry?: Entry | { enabled: boolean }) {
               ? entry
               : {
                   ...entry,
+                  image_id: undefined,
                   kind:
                     "product_id" in entry
                       ? "modifier"
@@ -73,6 +79,7 @@ async function request(entry?: Entry | { enabled: boolean }) {
 }
 
 export default function MenuPage() {
+  const [photo, setPhoto] = useState<Product>();
   const [menu, setMenu] = useState<Menu>();
   const [unit, setUnit] = useState("each");
   const [weight, setWeight] = useState("");
@@ -464,6 +471,28 @@ export default function MenuPage() {
         ) : (
           menu && (
             <>
+              {photo && (
+                <PhotoEditor
+                  id={photo.id}
+                  title={title(photo)}
+                  current={photo.image_id}
+                  revision={photo.revision}
+                  close={() => setPhoto(undefined)}
+                  save={(result) => {
+                    setMenu({
+                      ...menu,
+                      products: menu.products.map((p) =>
+                        p.id === photo.id ? { ...p, ...result } : p,
+                      ),
+                    });
+                    setNotice(
+                      title(photo) +
+                        (result.image_id ? " photo saved." : " photo removed."),
+                    );
+                    setPhoto(undefined);
+                  }}
+                />
+              )}
               <ShopQR
                 shop={menu.shop}
                 code={menu.code}
@@ -541,6 +570,18 @@ export default function MenuPage() {
                             <small>Hidden from menu</small>
                           )}
                           <div className="modifierTools">
+                            <button
+                              className="variant"
+                              disabled={busy}
+                              aria-label={"Photo for " + title(p)}
+                              onClick={() => {
+                                setError("");
+                                setNotice("");
+                                setPhoto(p);
+                              }}
+                            >
+                              {p.image_id ? "Manage photo" : "+ Photo"}
+                            </button>
                             {!p.parent_id && (
                               <button
                                 className="variant"

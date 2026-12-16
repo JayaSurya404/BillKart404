@@ -118,6 +118,38 @@
   font-size: 14px;
   margin-top: 3px;
 }
+.photoEditor {
+  width: min(440px, 94vw);
+  max-height: 88dvh;
+  overflow-wrap: anywhere;
+  background: white;
+  color: var(--ink);
+  border: 0;
+  border-radius: 20px;
+  padding: 24px;
+}
+.photoEditor::backdrop {
+  background: #092d29aa;
+}
+.photoEditor img {
+  width: 100%;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #f4faf7;
+  margin-bottom: 16px;
+}
+.photoEditor input {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+}
+.photoEditor p {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.photoEditor .actions {
+  flex-wrap: wrap;
+}
 .catalog .modifierTools,
 .catalog .modifierRow {
   display: flex;

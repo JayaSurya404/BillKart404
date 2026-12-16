@@ -151,6 +151,26 @@
   padding: 17px 0;
   gap: 14px;
 }
+.foodInfo {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.foodPhoto {
+  float: left;
+  object-fit: cover;
+  border-radius: 14px;
+  margin: 0 14px 6px 0;
+}
+@media (max-width: 520px) {
+  .foodPhoto {
+    float: none;
+    display: block;
+    margin: 0 0 8px;
+  }
+}
+.foodPhoto[hidden] {
+  display: none;
+}
 .foodLine span {
   display: block;
   margin-top: 3px;

@@ -65,7 +65,7 @@ async def menu(shop_id: UUID, ctx=shop_context):
           (SELECT id,product_id,name,tamil,price_paise,available,active,revision
            FROM identity.modifiers WHERE shop_id=$1) m),'[]'),
         'products', COALESCE((SELECT json_agg(p ORDER BY lower(p.name)) FROM
-          (SELECT id,category_id,parent_id,weight_grams,name,tamil,price_paise,available,active,revision
+          (SELECT id,category_id,parent_id,image_id,weight_grams,name,tamil,price_paise,available,active,revision
            FROM identity.products WHERE shop_id=$1) p),'[]'))""",
         shop_id,
     )

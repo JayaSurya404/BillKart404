@@ -10,6 +10,7 @@ type Option = {
   available: boolean;
 };
 export type Dish = {
+  image_id: string | null;
   weight_grams: number | null;
   modifiers: Option[];
   id: string;

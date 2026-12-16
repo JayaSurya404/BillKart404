@@ -17,6 +17,12 @@ async function handle(
     cookie && /^[a-f0-9-]{36}$/.test(cookie) ? cookie : crypto.randomUUID();
   try {
     const post = req.method === "POST";
+    const image = req.nextUrl.searchParams.get("image");
+    if (
+      image !== null &&
+      (post || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(image))
+    )
+      return new Response(null, { status: 404, headers });
     if (
       post &&
       (req.headers.get("origin") !== origin ||
@@ -32,11 +38,13 @@ async function handle(
       api +
         "/v1/public/menu/" +
         code +
-        (post
-          ? req.nextUrl.searchParams.get("action") === "cash"
-            ? "/cash"
-            : "/quote"
-          : ""),
+        (image
+          ? "/photo/" + image
+          : post
+            ? req.nextUrl.searchParams.get("action") === "cash"
+              ? "/cash"
+              : "/quote"
+            : ""),
       {
         method: req.method,
         body,
@@ -49,6 +57,15 @@ async function handle(
         signal: AbortSignal.timeout(5500),
       },
     );
+    if (image)
+      return new Response(result.ok ? result.body : null, {
+        status: result.status,
+        headers: {
+          ...headers,
+          "Content-Type": "image/webp",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
     const response = new NextResponse(result.ok ? await result.text() : null, {
       status: result.status,
       headers: { ...headers, "Content-Type": "application/json" },

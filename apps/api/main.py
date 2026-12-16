@@ -9,6 +9,7 @@ from identity import router
 from kitchen import router as kitchen_router
 from kitchen import run_live
 from menu import router as menu_router
+from photos import router as photo_router
 from public_menu import router as public_router
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -85,6 +86,7 @@ app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
 app.include_router(shop_router)
 app.include_router(menu_router)
+app.include_router(photo_router)
 app.include_router(public_router)
 app.include_router(kitchen_router)
 

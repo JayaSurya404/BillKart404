@@ -5,14 +5,16 @@ from uuid import uuid4
 import asyncpg
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from main import Settings
 from menu import Category, Modifier, save_menu
+from photos import change_photo, owner_photo, save_photo, thumbnail
 from public_menu import Cart, Line, Sharing, limit, quote, read_menu, share
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from shops import save
 from test_menu import dish
+from test_photos import sample
 from test_shops import profile
 
 
@@ -70,11 +72,12 @@ async def exercise():
                     "available": True,
                     "modifiers": [],
                     "weight_grams": None,
+                    "image_id": None,
                 }
             ],
         }
         assert await read_menu(db, cache, code) == expected
-        assert 0 < await cache.ttl(f"public:v4:rows:{code}:1") <= 120
+        assert 0 < await cache.ttl(f"public:v5:rows:{code}:1") <= 120
         cart = Cart(lines=[Line(id=item.id, quantity=3)])
         evening = datetime.fromisoformat("2026-12-13T21:00:00+05:30")
         assert (await quote(db, code, cart, evening))["status"] == "paused"
@@ -130,22 +133,73 @@ async def exercise():
         await save_menu(a.id, item, ctx)
         pack = (await read_menu(db, cache, code))["items"][0]
         assert pack["weight_grams"] == 1005 and pack["name"] == "Idli · 1.005 kg"
+        data = thumbnail(sample(), "image/png")
+
+        async def public_photo(link, photo):
+            return await db.fetchval("SELECT identity.menu_photo($1,$2)", link, photo)
+
+        app = FastAPI()
+        app.state.cache = cache
+
+        async def upload(raw, revision):
+            async def receive():
+                return {"type": "http.request", "body": raw, "more_body": False}
+
+            req = Request(
+                {
+                    "type": "http",
+                    "app": app,
+                    "headers": [(b"content-type", b"image/png")],
+                },
+                receive,
+            )
+            return await change_photo(a.id, item.id, revision, req, ctx=ctx)
+
+        first = (await upload(sample(), 4))["image_id"]
+        with pytest.raises(HTTPException) as invalid:
+            await upload(b"invalid", 5)
+        assert invalid.value.status_code == 422
+        assert (await read_menu(db, cache, code))["items"][0]["image_id"] == str(first)
+        assert await public_photo(code, first) == data
+        assert (await owner_photo(a.id, first, ctx)).body == data
+        assert await public_photo(other, first) is None
+        with pytest.raises(HTTPException) as stale:
+            await save_photo(db, a.id, item.id, 4, None)
+        assert stale.value.status_code == 409
+        second = (await save_photo(db, a.id, item.id, 5, data))["image_id"]
+        assert second != first and await public_photo(code, first) is None
+        await save_photo(db, a.id, item.id, 6, None)
+        assert await public_photo(code, second) is None
+        assert (await read_menu(db, cache, code))["items"][0]["image_id"] is None
+        last = (await save_photo(db, a.id, item.id, 7, data))["image_id"]
         cat.active = False
         cat.revision = 1
         await save_menu(a.id, cat, ctx)
         assert not (await read_menu(db, cache, code))["items"]
+        assert await public_photo(code, last) is None
+        cat.revision = 2
+        cat.active = True
+        await save_menu(a.id, cat, ctx)
+        assert await public_photo(code, last) == data
         a.revision = 3
         a.name = "Changed"
         a.language = "Tamil"
         await save(a, ctx)
         assert (await read_menu(db, cache, code))["language"] == "Tamil"
         await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(uuid4()))
+        with pytest.raises(HTTPException) as foreign:
+            await save_photo(db, a.id, item.id, 8, None)
+        assert foreign.value.status_code == 403
+        assert not await db.fetchval(
+            "SELECT thumbnail FROM identity.products WHERE image_id=$1", last
+        )
         with pytest.raises(HTTPException) as denied:
             await share(a.id, Sharing(enabled=False), ctx)
         assert denied.value.status_code == 403
         assert not await db.fetch("SELECT * FROM identity.public_menus")
         await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(actor))
         await share(a.id, Sharing(enabled=False), ctx)
+        assert await public_photo(code, last) is None
         with pytest.raises(HTTPException) as revoked:
             await read_menu(db, cache, code)
         assert revoked.value.status_code == 404

@@ -35,6 +35,19 @@ function fixture(sql) {
 const browser = await chromium.launch({ channel: "chrome" });
 let created = false;
 try {
+  const photo = randomUUID();
+  const hex = execFileSync(
+    "uv",
+    [
+      "run",
+      "--frozen",
+      "python",
+      "-c",
+      "import sys; sys.path.insert(0,'apps/api'); from test_photos import sample,thumbnail; print(thumbnail(sample(),'image/png').hex())",
+    ],
+    { encoding: "utf8" },
+  ).trim();
+  assert.match(hex, /^[0-9a-f]+$/);
   fixture(`INSERT INTO identity.shops VALUES('${shop}','Disposable cash test');
  INSERT INTO identity.categories(shop_id,id,name,active) VALUES('${shop}','${category}','Drinks',true);
  INSERT INTO identity.products(shop_id,id,category_id,name,tamil,price_paise,available,active)
@@ -48,6 +61,8 @@ try {
  SELECT shop_id,gen_random_uuid(),id,'No sugar','சர்க்கரை வேண்டாம்',0,true,true FROM identity.products WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
  INSERT INTO identity.products(shop_id,id,category_id,name,tamil,price_paise,available,active,weight_grams)
  VALUES('${shop}',gen_random_uuid(),'${category}','Mysore Pak','மைசூர் பாகு',12550,true,true,500);
+ UPDATE identity.products SET image_id='${photo}',thumbnail=decode('${hex}','hex')
+ WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
  INSERT INTO identity.public_menus(shop_id,code,hours)
  SELECT '${shop}','${code}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
@@ -60,6 +75,26 @@ try {
   page.setDefaultTimeout(8000);
   const click = (name) => page.getByRole("button", { name }).click();
   await page.goto("http://127.0.0.1:3000/s/" + code);
+  const picture = page.locator(".foodPhoto");
+  await picture.waitFor();
+  await picture.evaluate((img) => img.decode());
+  assert.equal(await picture.evaluate((img) => img.naturalWidth), 480);
+  const url = "/public-menu/" + code + "?image=" + photo;
+  const loaded = await page.evaluate(
+    async (path) =>
+      Promise.all(
+        Array.from({ length: 16 }, async () => {
+          const response = await fetch(path);
+          return (
+            response.ok &&
+            response.headers.get("content-type") === "image/webp" &&
+            (await response.blob()).size > 0
+          );
+        }),
+      ),
+    url,
+  );
+  assert.ok(loaded.every(Boolean));
   await click("Add Mysore Pak · 500 g");
   fixture(
     `UPDATE identity.products SET weight_grams=250,revision=revision+1 WHERE shop_id='${shop}' AND name='Mysore Pak'`,
@@ -106,7 +141,14 @@ try {
   await click("Check order status");
   await page.getByText(/Expired · unpaid/).waitFor();
   await click("Done");
-  console.log("Cash submission, reload, status and expiry passed");
+  fixture(`DELETE FROM identity.public_menus WHERE shop_id='${shop}'`);
+  assert.equal(
+    await page.evaluate(async (path) => (await fetch(path)).status, url),
+    404,
+  );
+  console.log(
+    "Photo delivery, revocation, cash submission, reload, status and expiry passed",
+  );
 } finally {
   if (created)
     fixture(`DELETE FROM identity.cash_orders WHERE shop_id='${shop}';

@@ -59,7 +59,7 @@ async def read_menu(db, cache, code: UUID):
         head = await db.fetchrow("SELECT * FROM identity.menu_head($1)", code)
         if not head:
             raise HTTPException(404, "Menu unavailable")
-        key = f"public:v4:rows:{code}:{head['version']}"
+        key = f"public:v5:rows:{code}:{head['version']}"
         rows = await cache.get(key)
         if rows is None:
             rows = await db.fetchval(
