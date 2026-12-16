@@ -20,9 +20,20 @@ try {
     await page
       .getByRole("heading", { name: "Kaveri Tiffin Kadai (Test)" })
       .waitFor();
-    await button("Add Filter Coffee").click();
-    await button("Increase Filter Coffee").click();
-    await button("Add Ginger Tea").click();
+    async function plain(name, count) {
+      const customize = button("Customize " + name);
+      if (await customize.count()) {
+        for (let i = 0; i < count; i++) {
+          await customize.click();
+          await button(/Add to cart/).click();
+        }
+      } else {
+        await button("Add " + name).click();
+        if (count === 2) await button("Increase " + name).click();
+      }
+    }
+    await plain("Filter Coffee", 2);
+    await plain("Ginger Tea", 1);
     await button(/Your cart.*60/).waitFor();
     assert.equal(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -44,8 +55,13 @@ try {
     await button("தமிழ்").click();
     await button(/கூடை.*37.50/).waitFor();
     await button("English").click();
-    await button("Decrease Filter Coffee").click();
-    await button("Decrease Ginger Tea").click();
+    await button(/Your cart/).click();
+    await dialog
+      .getByRole("button", { name: "Decrease Filter Coffee", exact: true })
+      .click();
+    await dialog
+      .getByRole("button", { name: "Decrease Ginger Tea", exact: true })
+      .click();
     assert.equal(await button(/Your cart/).count(), 0);
     await context.close();
     console.log("Guest cart passed at", width);

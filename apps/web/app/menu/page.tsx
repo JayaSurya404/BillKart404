@@ -14,13 +14,17 @@ type Product = Category & {
   available: boolean;
   price_paise: number;
 };
+type Modifier = Omit<Product, "category_id" | "parent_id"> & {
+  product_id: string;
+};
 type Menu = {
+  modifiers: Modifier[];
   shop: string;
   code: string | null;
   categories: Category[];
   products: Product[];
 };
-type Entry = Category | Product;
+type Entry = Category | Product | Modifier;
 const money = (p: number) => (p / 100).toFixed(2);
 async function request(entry?: Entry | { enabled: boolean }) {
   const shop = new URLSearchParams(location.search).get("shop");
@@ -40,7 +44,12 @@ async function request(entry?: Entry | { enabled: boolean }) {
               ? entry
               : {
                   ...entry,
-                  kind: "category_id" in entry ? "product" : "category",
+                  kind:
+                    "product_id" in entry
+                      ? "modifier"
+                      : "category_id" in entry
+                        ? "product"
+                        : "category",
                 },
           )
         : undefined,
@@ -120,7 +129,9 @@ export default function MenuPage() {
           a.name.localeCompare(b.name),
         );
       }
-      if ("category_id" in saved) {
+      if ("product_id" in saved) {
+        setMenu({ ...menu, modifiers: replace(menu.modifiers, saved) });
+      } else if ("category_id" in saved) {
         setMenu({
           ...menu,
           products: replace(
@@ -157,9 +168,26 @@ export default function MenuPage() {
     const name = read("name");
     if (!name) return setError("Enter a name.");
     const active = data.has("active");
-    if ("category_id" in edit) {
+    if ("price_paise" in edit) {
       const [whole, fraction = ""] = read("price").split(".");
       const price_paise = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+      if ("product_id" in edit) {
+        if (
+          !Number.isInteger(price_paise) ||
+          price_paise < 0 ||
+          price_paise > 9999999
+        )
+          return setError("Enter an extra price from ₹0 to ₹99,999.99.");
+        void save({
+          ...edit,
+          name,
+          active,
+          tamil: read("tamil"),
+          price_paise,
+          available: data.has("available"),
+        });
+        return;
+      }
       if (
         !Number.isInteger(price_paise) ||
         price_paise < 1 ||
@@ -195,6 +223,9 @@ export default function MenuPage() {
     )
     .sort((a, b) => title(a).localeCompare(title(b)));
   const selected = categories.find((c) => c.id === filter);
+  const modifier = edit && "product_id" in edit ? edit : undefined;
+  const priced = edit && "price_paise" in edit ? edit : undefined;
+  const target = modifier && byId.get(modifier.product_id);
   const item = edit && "category_id" in edit ? edit : undefined;
   return (
     <div className="catalog">
@@ -243,14 +274,22 @@ export default function MenuPage() {
             <fieldset disabled={busy}>
               <h2>
                 {edit.revision ? "Edit" : "Add"}{" "}
-                {item?.parent_id
-                  ? "variant for " + parent(item)?.name
-                  : item
-                    ? "product"
-                    : "category"}
+                {target
+                  ? "modifier for " + title(target)
+                  : item?.parent_id
+                    ? "variant for " + parent(item)?.name
+                    : item
+                      ? "product"
+                      : "category"}
               </h2>
               <label>
-                {item?.parent_id ? "Variant" : item ? "Product" : "Category"}{" "}
+                {modifier
+                  ? "Modifier"
+                  : item?.parent_id
+                    ? "Variant"
+                    : item
+                      ? "Product"
+                      : "Category"}{" "}
                 name
                 <input
                   autoFocus
@@ -260,7 +299,7 @@ export default function MenuPage() {
                   defaultValue={edit.name}
                 />
               </label>
-              {item && (
+              {priced && (
                 <>
                   <label>
                     Tamil name (optional)
@@ -268,26 +307,30 @@ export default function MenuPage() {
                       name="tamil"
                       lang="ta"
                       maxLength={120}
-                      defaultValue={item.tamil}
+                      defaultValue={priced.tamil}
                     />
                   </label>
+                  {item && (
+                    <label>
+                      Category
+                      <select
+                        disabled={!!item.parent_id}
+                        name="category"
+                        defaultValue={item.category_id}
+                      >
+                        {categories.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                            {c.active ? "" : " (hidden)"}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   <label>
-                    Category
-                    <select
-                      disabled={!!item.parent_id}
-                      name="category"
-                      defaultValue={item.category_id}
-                    >
-                      {categories.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                          {c.active ? "" : " (hidden)"}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Price (₹)
+                    {modifier
+                      ? "Extra price per serving (₹) · 0 for free"
+                      : "Price (₹)"}
                     <input
                       name="price"
                       inputMode="decimal"
@@ -295,7 +338,9 @@ export default function MenuPage() {
                       pattern="[0-9]{1,6}([.][0-9]{1,2})?"
                       title="Up to six digits and two decimal places"
                       defaultValue={
-                        item.price_paise ? money(item.price_paise) : ""
+                        priced.price_paise || modifier
+                          ? money(priced.price_paise)
+                          : ""
                       }
                     />
                   </label>
@@ -303,7 +348,7 @@ export default function MenuPage() {
                     <input
                       type="checkbox"
                       name="available"
-                      defaultChecked={item.available}
+                      defaultChecked={priced.available}
                     />{" "}
                     In stock
                   </label>
@@ -315,21 +360,25 @@ export default function MenuPage() {
                   name="active"
                   defaultChecked={edit.active}
                 />{" "}
-                {item
-                  ? item.parent_id
-                    ? "Show when the product and category are visible"
-                    : "Show product and listed variants when category is visible"
-                  : "Show category and its listed products"}
+                {modifier
+                  ? "Offer this choice when the item is visible"
+                  : item
+                    ? item.parent_id
+                      ? "Show when the product and category are visible"
+                      : "Show product and listed variants when category is visible"
+                    : "Show category and its listed products"}
               </label>
               <div className="actions">
                 <button className="primary">
                   {busy
                     ? "Saving…"
-                    : item?.parent_id
-                      ? "Save variant"
-                      : item
-                        ? "Save product"
-                        : "Save category"}
+                    : modifier
+                      ? "Save modifier"
+                      : item?.parent_id
+                        ? "Save variant"
+                        : item
+                          ? "Save product"
+                          : "Save category"}
                 </button>
                 <button
                   type="button"
@@ -422,26 +471,45 @@ export default function MenuPage() {
                             parent(p)?.active === false) && (
                             <small>Hidden from menu</small>
                           )}
-                          {!p.parent_id && (
+                          <div className="modifierTools">
+                            {!p.parent_id && (
+                              <button
+                                className="variant"
+                                disabled={busy}
+                                aria-label={"Add variant for " + p.name}
+                                onClick={() =>
+                                  start({
+                                    ...fresh(),
+                                    parent_id: p.id,
+                                    category_id: p.category_id,
+                                    tamil: "",
+                                    price_paise: p.price_paise,
+                                    available: true,
+                                  })
+                                }
+                              >
+                                <Plus size={14} />
+                                Variant
+                              </button>
+                            )}
                             <button
                               className="variant"
                               disabled={busy}
-                              aria-label={"Add variant for " + p.name}
+                              aria-label={"Add modifier for " + title(p)}
                               onClick={() =>
                                 start({
                                   ...fresh(),
-                                  parent_id: p.id,
-                                  category_id: p.category_id,
+                                  product_id: p.id,
                                   tamil: "",
-                                  price_paise: p.price_paise,
+                                  price_paise: 0,
                                   available: true,
                                 })
                               }
                             >
                               <Plus size={14} />
-                              Variant
+                              Modifier
                             </button>
-                          )}
+                          </div>
                         </div>
                         <b>₹{money(p.price_paise)}</b>
                         <button
@@ -465,6 +533,40 @@ export default function MenuPage() {
                         >
                           <Pencil size={15} /> Edit
                         </button>
+                        {menu.modifiers
+                          .filter((m) => m.product_id === p.id)
+                          .map((m) => (
+                            <div className="modifierRow" key={m.id}>
+                              <div>
+                                <b>{m.name}</b> ·{" "}
+                                {m.price_paise
+                                  ? "+₹" + money(m.price_paise)
+                                  : "Free"}
+                                {!m.active && " · Hidden"}
+                                {m.tamil && <span lang="ta">{m.tamil}</span>}
+                              </div>
+                              <button
+                                className={m.available ? "stock" : "sold"}
+                                disabled={busy}
+                                aria-label={
+                                  "Toggle stock for " + title(p) + " " + m.name
+                                }
+                                onClick={() =>
+                                  save({ ...m, available: !m.available })
+                                }
+                              >
+                                {m.available ? "Available" : "Sold out"}
+                              </button>
+                              <button
+                                disabled={busy}
+                                aria-label={"Edit " + title(p) + " " + m.name}
+                                onClick={() => start(m)}
+                              >
+                                <Pencil size={15} />
+                                Edit
+                              </button>
+                            </div>
+                          ))}
                       </div>
                     ))}
                   </section>

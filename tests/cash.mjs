@@ -42,6 +42,10 @@ try {
  INSERT INTO identity.products(shop_id,id,category_id,parent_id,name,tamil,price_paise,available,active)
  SELECT shop_id,gen_random_uuid(),category_id,id,'Large','பெரியது',3500,true,true
  FROM identity.products WHERE shop_id='${shop}';
+ INSERT INTO identity.modifiers(shop_id,id,product_id,name,tamil,price_paise,available,active)
+ SELECT shop_id,gen_random_uuid(),id,'Extra milk','கூடுதல் பால்',500,true,true FROM identity.products WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
+ INSERT INTO identity.modifiers(shop_id,id,product_id,name,tamil,price_paise,available,active)
+ SELECT shop_id,gen_random_uuid(),id,'No sugar','சர்க்கரை வேண்டாம்',0,true,true FROM identity.products WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
  INSERT INTO identity.public_menus(shop_id,code,hours)
  SELECT '${shop}','${code}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
@@ -55,10 +59,18 @@ try {
   const click = (name) => page.getByRole("button", { name }).click();
   await page.goto("http://127.0.0.1:3000/s/" + code);
   await click(/^Add Coffee$/);
-  await click("Add Coffee · Large");
+  await click("Customize Coffee · Large");
+  await click(/Add to cart/);
+  await click("Customize Coffee · Large");
+  await page.getByLabel(/Extra milk/).check();
+  await page.getByLabel(/No sugar/).check();
+  await click(/Add to cart.*40/);
+  await page.reload();
+  await page.getByRole("button", { name: /Your cart.*97.50/ }).waitFor();
   await click(/Your cart/);
   await click("Check total");
   await click(/Place order/);
+  await page.getByText(/Extra milk.*No sugar|No sugar.*Extra milk/).waitFor();
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
@@ -69,7 +81,7 @@ try {
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
     fixture(
-      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=5750 AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=9750 AND jsonb_array_length(items)=3 AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
     ),
     "1",
   );
@@ -84,6 +96,7 @@ try {
   if (created)
     fixture(`DELETE FROM identity.cash_orders WHERE shop_id='${shop}';
  DELETE FROM identity.public_menus WHERE shop_id='${shop}';
+ DELETE FROM identity.modifiers WHERE shop_id='${shop}';
  DELETE FROM identity.products WHERE shop_id='${shop}';
  DELETE FROM identity.categories WHERE shop_id='${shop}';
  DELETE FROM identity.events WHERE shop_id='${shop}';

@@ -2,7 +2,15 @@ import { useState, useRef, useEffect } from "react";
 import { ShoppingBag, X } from "lucide-react";
 import { useCash } from "./cash";
 
+type Option = {
+  id: string;
+  name: string;
+  tamil: string;
+  price: number;
+  available: boolean;
+};
 export type Dish = {
+  modifiers: Option[];
   id: string;
   category: string;
   name: string;
@@ -20,7 +28,7 @@ function restore(key: string): Counts {
       Object.entries<number>(saved)
         .filter(
           ([id, n]) =>
-            /^[0-9a-f-]{36}$/.test(id) &&
+            /^[0-9a-f-]{36}(:[0-9a-f-]{36}){0,8}$/.test(id) &&
             Number.isInteger(n) &&
             n >= 1 &&
             n <= 99,
@@ -30,6 +38,30 @@ function restore(key: string): Counts {
   } catch {
     return {};
   }
+}
+
+function configured(items: Dish[], key: string) {
+  const [id, ...ids] = key.split(":");
+  const base = items.find((d) => d.id === id);
+  if (!base || !ids.length) return base;
+  const choices = ids.map((mid) => base.modifiers.find((m) => m.id === mid));
+  if (choices.some((m) => !m)) return undefined;
+  const selected = choices as Option[];
+  return {
+    ...base,
+    id: key,
+    name: [base.name, ...selected.map((m) => m.name)].join(" + "),
+    tamil: [
+      base.tamil || base.name,
+      ...selected.map((m) => m.tamil || m.name),
+    ].join(" + "),
+    price: base.price + selected.reduce((sum, m) => sum + m.price, 0),
+    available: base.available && selected.every((m) => m.available),
+  };
+}
+function line(key: string, quantity: number) {
+  const [id, ...modifiers] = key.split(":");
+  return { id, quantity, modifiers };
 }
 
 export function useCart(code: string, items: Dish[], ta: boolean) {
@@ -45,6 +77,12 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
     message: string;
     valid?: boolean;
   }>();
+  const picker = useRef<HTMLDialogElement>(null);
+  const [editing, choose] = useState("");
+  const [picked, pick] = useState<string[]>([]);
+  const product = items.find((d) => d.id === editing);
+  const selection = [editing, ...picked].join(":");
+  const preview = configured(items, selection);
   const dialog = useRef<HTMLDialogElement>(null);
   const cash = useCash(code, ta, () => {
     dialog.current?.close();
@@ -62,7 +100,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
   const rows = ids.map((id) => ({
     id,
     quantity: counts[id],
-    dish: items.find((p) => p.id === id),
+    dish: configured(items, id),
   }));
   const invalid = rows.some((r) => !r.dish?.available);
   const total = rows.reduce(
@@ -87,7 +125,22 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
       setTemporary(true);
     }
   }
-  function controls(d: Dish) {
+  function controls(d: Dish, inCart = false) {
+    if (!inCart && d.available && d.modifiers.length)
+      return (
+        <button
+          className="addDish"
+          disabled={busy}
+          aria-label={(ta ? "தேர்வு " : "Customize ") + name(d)}
+          onClick={() => {
+            choose(d.id);
+            pick([]);
+            picker.current?.showModal();
+          }}
+        >
+          {ta ? "தேர்வு" : "Customize"} +
+        </button>
+      );
     const n = counts[d.id] ?? 0;
     if (!n)
       return d.available ? (
@@ -129,7 +182,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          lines: rows.map(({ id, quantity }) => ({ id, quantity })),
+          lines: rows.map(({ id, quantity }) => line(id, quantity)),
         }),
         cache: "no-store",
         signal: AbortSignal.timeout(8000),
@@ -178,115 +231,190 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
     }
   }
   const title = ta ? "கூடை" : "Your cart";
-  const panel = ids.length ? (
+  const panel = (
     <>
-      <button
-        className="cartDock"
-        onClick={() => {
-          setResult(undefined);
-          dialog.current?.showModal();
-        }}
+      <dialog
+        className="cartSheet"
+        ref={picker}
+        aria-label={ta ? "தேர்வு" : "Customize"}
       >
-        <ShoppingBag size={19} />
-        {title} · {units}
-        <span>{invalid ? (ta ? "சரிபார்" : "Review") : money(total)} ↑</span>
-      </button>
-      <dialog ref={dialog} className="cartSheet" aria-label={title}>
         <div className="cartHead">
-          <h2>{title}</h2>
+          <h2>{product && name(product)}</h2>
           <button
-            aria-label={ta ? "மூடு" : "Close cart"}
-            onClick={() => dialog.current?.close()}
+            aria-label={ta ? "மூடு" : "Close choices"}
+            onClick={() => picker.current?.close()}
           >
             <X size={18} />
           </button>
         </div>
-        {rows.map(({ dish, id, quantity }) => (
-          <div key={id} className="cartLine">
-            <div>
-              <b>
-                {dish
-                  ? name(dish)
+        <p>
+          {ta
+            ? "விருப்பத் தேர்வுகள் · அதிகபட்சம் 8"
+            : "Optional extras · choose up to 8"}
+        </p>
+        {product?.modifiers.map((m) => (
+          <label className="cartLine extraChoice" key={m.id}>
+            <input
+              type="checkbox"
+              checked={picked.includes(m.id)}
+              disabled={
+                !picked.includes(m.id) && (!m.available || picked.length >= 8)
+              }
+              onChange={(e) =>
+                pick(
+                  e.target.checked
+                    ? [...picked, m.id].sort()
+                    : picked.filter((id) => id !== m.id),
+                )
+              }
+            />
+            <span>{ta && m.tamil ? m.tamil : m.name}</span>
+            <b>
+              {!m.available
+                ? ta
+                  ? "தீர்ந்துவிட்டது"
+                  : "Sold out"
+                : m.price
+                  ? "+" + money(m.price)
                   : ta
-                    ? "கிடைக்கவில்லை"
-                    : "Item no longer listed"}
-              </b>
-              {dish?.available ? (
-                <div>
-                  {money(dish.price)} × {quantity} ={" "}
-                  {money(dish.price * quantity)}
-                </div>
-              ) : (
-                <div>{ta ? "கிடைக்கவில்லை" : "Unavailable"}</div>
-              )}
-            </div>
-            {dish?.available ? (
-              controls(dish)
-            ) : (
-              <button disabled={busy} onClick={() => update(id, 0)}>
-                {ta ? "நீக்கு" : "Remove"}
-              </button>
-            )}
-          </div>
+                    ? "இலவசம்"
+                    : "Free"}
+            </b>
+          </label>
         ))}
-        {temporary && (
+        {!preview?.available && (
           <p role="alert">
-            {ta
-              ? "இந்தப் பக்கத்தில் மட்டும் சேமிக்கப்பட்டது."
-              : "Browser storage unavailable. Cart lasts until reload."}
+            {ta ? "கிடைக்கவில்லை" : "Unavailable. Close and review the menu."}
           </p>
         )}
-        {ids.length >= 40 && (
-          <p>{ta ? "அதிகபட்சம் 40 வகைகள்" : "Limit of 40 different items"}</p>
-        )}
-        {!invalid && (
-          <div className="cartHead">
-            <b>{ta ? "மதிப்பீடு" : "Estimated total"}</b>
-            <b>{money(total)}</b>
-          </div>
-        )}
-        <div role="status">{result?.items === items ? result.message : ""}</div>
-        {cash.error && <div role="alert">{cash.error}</div>}
-        {cash.ticket ? (
+        <button
+          className="checkCart"
+          disabled={
+            busy ||
+            !preview?.available ||
+            (counts[selection] ?? 0) >= 99 ||
+            (!counts[selection] && ids.length >= 40)
+          }
+          onClick={() => {
+            update(selection, (counts[selection] ?? 0) + 1);
+            picker.current?.close();
+          }}
+        >
+          {ta ? "கூடையில் சேர்க்க" : "Add to cart"} · {money(preview?.price ?? 0)}
+        </button>
+      </dialog>
+      {ids.length ? (
+        <>
           <button
-            className="checkCart"
-            disabled={busy}
+            className="cartDock"
             onClick={() => {
-              dialog.current?.close();
-              window.scrollTo(0, 0);
+              setResult(undefined);
+              dialog.current?.showModal();
             }}
           >
-            {ta ? "ஆர்டர் நிலை" : "View existing cash order"}
+            <ShoppingBag size={19} />
+            {title} · {units}
+            <span>{invalid ? (ta ? "சரிபார்" : "Review") : money(total)} ↑</span>
           </button>
-        ) : result?.items === items && result.valid && !invalid ? (
-          <button
-            className="checkCart"
-            disabled={busy}
-            onClick={() =>
-              cash.send(
-                rows.map(({ id, quantity, dish }) => ({
-                  id,
-                  quantity,
-                  price: dish!.price,
-                })),
-              )
-            }
-          >
-            {ta
-              ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
-              : "Place order · Pay cash at counter"}
-          </button>
-        ) : (
-          <button
-            className="checkCart"
-            disabled={busy || invalid}
-            onClick={check}
-          >
-            {busy ? "…" : ta ? "தொகையைச் சரிபார்" : "Check total"}
-          </button>
-        )}
-      </dialog>
+          <dialog ref={dialog} className="cartSheet" aria-label={title}>
+            <div className="cartHead">
+              <h2>{title}</h2>
+              <button
+                aria-label={ta ? "மூடு" : "Close cart"}
+                onClick={() => dialog.current?.close()}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {rows.map(({ dish, id, quantity }) => (
+              <div key={id} className="cartLine">
+                <div>
+                  <b>
+                    {dish
+                      ? name(dish)
+                      : ta
+                        ? "கிடைக்கவில்லை"
+                        : "Item no longer listed"}
+                  </b>
+                  {dish?.available ? (
+                    <div>
+                      {money(dish.price)} × {quantity} ={" "}
+                      {money(dish.price * quantity)}
+                    </div>
+                  ) : (
+                    <div>{ta ? "கிடைக்கவில்லை" : "Unavailable"}</div>
+                  )}
+                </div>
+                {dish?.available ? (
+                  controls(dish, true)
+                ) : (
+                  <button disabled={busy} onClick={() => update(id, 0)}>
+                    {ta ? "நீக்கு" : "Remove"}
+                  </button>
+                )}
+              </div>
+            ))}
+            {temporary && (
+              <p role="alert">
+                {ta
+                  ? "இந்தப் பக்கத்தில் மட்டும் சேமிக்கப்பட்டது."
+                  : "Browser storage unavailable. Cart lasts until reload."}
+              </p>
+            )}
+            {ids.length >= 40 && (
+              <p>{ta ? "அதிகபட்சம் 40 வகைகள்" : "Limit of 40 different items"}</p>
+            )}
+            {!invalid && (
+              <div className="cartHead">
+                <b>{ta ? "மதிப்பீடு" : "Estimated total"}</b>
+                <b>{money(total)}</b>
+              </div>
+            )}
+            <div role="status">
+              {result?.items === items ? result.message : ""}
+            </div>
+            {cash.error && <div role="alert">{cash.error}</div>}
+            {cash.ticket ? (
+              <button
+                className="checkCart"
+                disabled={busy}
+                onClick={() => {
+                  dialog.current?.close();
+                  window.scrollTo(0, 0);
+                }}
+              >
+                {ta ? "ஆர்டர் நிலை" : "View existing cash order"}
+              </button>
+            ) : result?.items === items && result.valid && !invalid ? (
+              <button
+                className="checkCart"
+                disabled={busy}
+                onClick={() =>
+                  cash.send(
+                    rows.map(({ id, quantity, dish }) => ({
+                      ...line(id, quantity),
+                      price: dish!.price,
+                    })),
+                  )
+                }
+              >
+                {ta
+                  ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
+                  : "Place order · Pay cash at counter"}
+              </button>
+            ) : (
+              <button
+                className="checkCart"
+                disabled={busy || invalid}
+                onClick={check}
+              >
+                {busy ? "…" : ta ? "தொகையைச் சரிபார்" : "Check total"}
+              </button>
+            )}
+          </dialog>
+        </>
+      ) : null}
     </>
-  ) : null;
+  );
   return { controls, panel, receipt: cash.panel };
 }

@@ -23,10 +23,10 @@ async function handle(
         req.headers.get("content-type") !== "application/json")
     )
       return new Response(null, { status: 403, headers });
-    if (post && Number(req.headers.get("content-length")) > 4096)
+    if (post && Number(req.headers.get("content-length")) > 20480)
       return new Response(null, { status: 413, headers });
     const body = post ? await req.text() : undefined;
-    if (body && body.length > 4096)
+    if (body && body.length > 20480)
       return new Response(null, { status: 413, headers });
     const result = await fetch(
       api +

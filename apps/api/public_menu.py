@@ -59,7 +59,7 @@ async def read_menu(db, cache, code: UUID):
         head = await db.fetchrow("SELECT * FROM identity.menu_head($1)", code)
         if not head:
             raise HTTPException(404, "Menu unavailable")
-        key = f"public:v2:rows:{code}:{head['version']}"
+        key = f"public:v3:rows:{code}:{head['version']}"
         rows = await cache.get(key)
         if rows is None:
             rows = await db.fetchval(
@@ -92,6 +92,15 @@ def shop_status(hours, at):
 class Line(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
+    modifiers: list[UUID] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def distinct_options(self):
+        if len(set(self.modifiers)) != len(self.modifiers):
+            raise ValueError("Duplicate modifier")
+        self.modifiers.sort()
+        return self
+
     quantity: int = Field(strict=True, ge=1, le=99)
 
 
@@ -101,7 +110,9 @@ class Cart(BaseModel):
 
     @model_validator(mode="after")
     def unique(self):
-        if len({line.id for line in self.lines}) != len(self.lines):
+        if len({(line.id, tuple(line.modifiers)) for line in self.lines}) != len(
+            self.lines
+        ):
             raise ValueError("Duplicate product")
         return self
 
@@ -117,16 +128,23 @@ async def quote(db, code: UUID, cart: Cart, at: datetime):
     if not row:
         raise HTTPException(404, "Menu unavailable")
     status = shop_status(json.loads(row["hours"]), at)
-    prices = {
-        p["id"]: p["price"] for p in json.loads(row["products"]) if p["available"]
-    }
-    if len(prices) != len(ids):
-        return {"status": "unavailable", "total_paise": None}
+    products = {p["id"]: p for p in json.loads(row["products"]) if p["available"]}
+    total = 0
+    for line in cart.lines:
+        product = products.get(str(line.id))
+        if not product:
+            return {"status": "unavailable", "total_paise": None}
+        options = {m["id"]: m["price"] for m in product["modifiers"] if m["available"]}
+        if any(str(mid) not in options for mid in line.modifiers):
+            return {"status": "unavailable", "total_paise": None}
+        total += (
+            product["price"] + sum(options[str(mid)] for mid in line.modifiers)
+        ) * line.quantity
     if status != "open":
         return {"status": status, "total_paise": None}
     return {
         "status": "open",
-        "total_paise": sum(prices[str(line.id)] * line.quantity for line in cart.lines),
+        "total_paise": total,
     }
 
 
@@ -141,7 +159,7 @@ async def public_menu(code: UUID, request: Request, response: Response):
 
 
 class CashLine(Line):
-    price: int = Field(strict=True, ge=1, le=99999999)
+    price: int = Field(strict=True, ge=1, le=179999991)
 
 
 class Submission(BaseModel):
@@ -157,7 +175,7 @@ class Counter(BaseModel):
 
 
 async def submit_cash(db, code: UUID, order: Submission):
-    lines = order.model_dump(mode="json")["lines"]
+    lines = order.model_dump(mode="json", exclude_defaults=True).get("lines")
     data = await db.fetchval(
         "SELECT identity.cash_submit($1,$2,$3)",
         code,

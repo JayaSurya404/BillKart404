@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from kitchen import Action, board
 from main import Settings
-from menu import Category, save_menu
+from menu import Category, Modifier, save_menu
 from public_menu import (
     Cart,
     CashLine,
@@ -78,6 +78,48 @@ async def cash_flow():
         order = Submission(attempt=uuid4(), lines=[line, small])
         cart = Cart(lines=[small])
         assert (await quote(db, code, cart, instant))["total_paise"] == 2550
+        extra = Modifier(
+            kind="modifier",
+            id=uuid4(),
+            product_id=mini.id,
+            name="Ghee",
+            tamil="நெய்",
+            price_paise=500,
+            active=True,
+            available=True,
+            revision=0,
+        )
+        await save_menu(shop.id, extra, ctx)
+        custom = CashLine(id=mini.id, quantity=2, price=1775, modifiers=[extra.id])
+        mixed = Cart(lines=[small, custom])
+        assert (await quote(db, code, mixed, instant))["total_paise"] == 6100
+
+        async def rejected(lines):
+            with pytest.raises(HTTPException) as failed:
+                await submit_cash(db, code, Submission(attempt=uuid4(), lines=lines))
+            assert failed.value.status_code == 409
+
+        await rejected([custom, custom])
+        wrong = CashLine(id=item.id, quantity=1, price=3050, modifiers=[extra.id])
+        await rejected([wrong])
+        assert (await quote(db, code, Cart(lines=[wrong]), instant))[
+            "status"
+        ] == "unavailable"
+        configured = Submission(attempt=uuid4(), lines=[small, custom])
+        snapshot = await submit_cash(db, code, configured)
+        assert snapshot["total"] == 6100
+        assert any(x["tamil"] == "இட்லி · மினி + நெய்" for x in snapshot["items"])
+        extra.revision = 1
+        extra.price_paise = 600
+        await save_menu(shop.id, extra, ctx)
+        await rejected([custom])
+        assert await submit_cash(db, code, configured) == snapshot
+        custom.price = 1875
+        extra.revision = 2
+        extra.available = False
+        await save_menu(shop.id, extra, ctx)
+        await rejected([custom])
+        assert (await quote(db, code, mixed, instant))["status"] == "unavailable"
         small.price = 100
         with pytest.raises(HTTPException):
             await submit_cash(db, code, order)

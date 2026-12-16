@@ -17,7 +17,12 @@ export type Receipt = {
     price: number;
   }[];
 };
-type Draft = { id: string; price: number; quantity: number }[];
+type Draft = {
+  modifiers: string[];
+  id: string;
+  price: number;
+  quantity: number;
+}[];
 type Ticket = { attempt: string; lines?: Draft };
 export const rupees = (p: number) => "₹" + (p / 100).toFixed(2);
 

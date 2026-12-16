@@ -7,7 +7,7 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from main import Settings
-from menu import Category, save_menu
+from menu import Category, Modifier, save_menu
 from public_menu import Cart, Line, Sharing, limit, quote, read_menu, share
 from pydantic import ValidationError
 from redis.asyncio import Redis
@@ -68,11 +68,12 @@ async def exercise():
                     "tamil": "இட்லி",
                     "price": 2550,
                     "available": True,
+                    "modifiers": [],
                 }
             ],
         }
         assert await read_menu(db, cache, code) == expected
-        assert 0 < await cache.ttl(f"public:v2:rows:{code}:1") <= 120
+        assert 0 < await cache.ttl(f"public:v3:rows:{code}:1") <= 120
         cart = Cart(lines=[Line(id=item.id, quantity=3)])
         evening = datetime.fromisoformat("2026-12-13T21:00:00+05:30")
         assert (await quote(db, code, cart, evening))["status"] == "paused"
@@ -92,6 +93,25 @@ async def exercise():
         await save(a, ctx)
         assert await read_menu(db, cache, code) == expected
         assert not (await read_menu(db, cache, other))["items"]
+        extra = Modifier(
+            kind="modifier",
+            id=uuid4(),
+            product_id=item.id,
+            name="Ghee",
+            tamil="நெய்",
+            price_paise=500,
+            active=True,
+            available=True,
+            revision=0,
+        )
+        await save_menu(a.id, extra, ctx)
+        assert (await read_menu(db, cache, code))["items"][0]["modifiers"][0][
+            "price"
+        ] == 500
+        extra.revision = 1
+        extra.active = False
+        await save_menu(a.id, extra, ctx)
+        assert await read_menu(db, cache, code) == expected
         item.revision = 1
         item.available = False
         item.price_paise = 3450
@@ -148,6 +168,18 @@ def test_public_menu():
 def test_bad_quantity(bad):
     with pytest.raises(ValidationError):
         Cart.model_validate({"lines": [{"id": uuid4(), "quantity": bad}]})
+
+
+def test_modifier_limits():
+    a, b = uuid4(), uuid4()
+    line = {"id": uuid4(), "quantity": 1}
+    for ids in ([a, a], [uuid4() for _ in range(9)]):
+        with pytest.raises(ValidationError):
+            Line.model_validate({**line, "modifiers": ids})
+    with pytest.raises(ValidationError):
+        Cart.model_validate(
+            {"lines": [{**line, "modifiers": ids} for ids in ([a, b], [b, a])]}
+        )
 
 
 def test_cart_shape():

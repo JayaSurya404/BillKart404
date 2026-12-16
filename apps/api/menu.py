@@ -32,6 +32,15 @@ class Product(Record):
     available: StrictBool
 
 
+class Modifier(Record):
+    kind: Literal["modifier"]
+    product_id: UUID
+    name: str = Field(min_length=1, max_length=60)
+    tamil: str = Field(max_length=120)
+    price_paise: int = Field(strict=True, ge=0, le=9999999)
+    available: StrictBool
+
+
 async def require_owner(db, shop_id):
     if not await db.fetchval(
         "SELECT true FROM identity.memberships WHERE shop_id=$1 AND role='owner'",
@@ -51,6 +60,9 @@ async def menu(shop_id: UUID, ctx=shop_context):
         'code', (SELECT code FROM identity.public_menus WHERE shop_id=$1),
         'categories', COALESCE((SELECT json_agg(c ORDER BY lower(c.name)) FROM
           (SELECT id,name,active,revision FROM identity.categories WHERE shop_id=$1) c),'[]'),
+        'modifiers', COALESCE((SELECT json_agg(m ORDER BY lower(m.name)) FROM
+          (SELECT id,product_id,name,tamil,price_paise,available,active,revision
+           FROM identity.modifiers WHERE shop_id=$1) m),'[]'),
         'products', COALESCE((SELECT json_agg(p ORDER BY lower(p.name)) FROM
           (SELECT id,category_id,parent_id,name,tamil,price_paise,available,active,revision
            FROM identity.products WHERE shop_id=$1) p),'[]'))""",
@@ -60,7 +72,9 @@ async def menu(shop_id: UUID, ctx=shop_context):
 
 
 @router.post("")
-async def save_menu(shop_id: UUID, entry: Category | Product, ctx=shop_context):
+async def save_menu(
+    shop_id: UUID, entry: Category | Product | Modifier, ctx=shop_context
+):
     db = ctx[0]
     await require_owner(db, shop_id)
     args = (shop_id, entry.id, entry.name, entry.active)
@@ -68,6 +82,19 @@ async def save_menu(shop_id: UUID, entry: Category | Product, ctx=shop_context):
         insert = "INSERT INTO identity.categories(shop_id,id,name,active) VALUES($1,$2,$3,$4)"
         update = """UPDATE identity.categories SET name=$3,active=$4,revision=revision+1
                     WHERE shop_id=$1 AND id=$2 AND revision=$5"""
+    elif isinstance(entry, Modifier):
+        args = (
+            *args,
+            entry.product_id,
+            entry.tamil,
+            entry.price_paise,
+            entry.available,
+        )
+        insert = """INSERT INTO identity.modifiers(shop_id,id,name,active,product_id,tamil,price_paise,available)
+                    VALUES($1,$2,$3,$4,$5,$6,$7,$8)"""
+        update = """UPDATE identity.modifiers SET name=$3,active=$4,tamil=$6,
+                    price_paise=$7,available=$8,revision=revision+1
+                    WHERE shop_id=$1 AND id=$2 AND product_id=$5 AND revision=$9"""
     else:
         args = (
             *args,

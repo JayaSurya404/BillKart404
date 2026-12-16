@@ -6,7 +6,7 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from main import Settings
-from menu import Category, Product, menu, save_menu
+from menu import Category, Modifier, Product, menu, save_menu
 from pydantic import ValidationError
 from shops import Invite, Join, invite, join, save
 from test_shops import profile
@@ -115,6 +115,23 @@ async def exercise_menu():
         with pytest.raises(HTTPException) as foreign:
             await save_menu(other.id, variant, staff)
         assert foreign.value.status_code == 422
+        option = Modifier(
+            kind="modifier",
+            id=uuid4(),
+            product_id=item.id,
+            name="No salt",
+            tamil="",
+            price_paise=0,
+            active=True,
+            available=True,
+            revision=0,
+        )
+        with pytest.raises(HTTPException) as foreign_option:
+            await save_menu(other.id, option, staff)
+        assert foreign_option.value.status_code == 422
+        with pytest.raises(HTTPException) as denied:
+            await save_menu(shop.id, option, staff)
+        assert denied.value.status_code == 403
         with pytest.raises(HTTPException):
             await menu(shop.id, staff)
         await join(token, staff)

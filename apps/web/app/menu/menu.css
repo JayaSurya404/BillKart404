@@ -118,6 +118,23 @@
   font-size: 14px;
   margin-top: 3px;
 }
+.catalog .modifierTools,
+.catalog .modifierRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.catalog .modifierRow {
+  grid-column: 1/-1;
+  background: #f4faf7;
+  border-radius: 12px;
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+.catalog .modifierRow > div {
+  flex: 1 1 160px;
+}
 .catalog .dish .variant {
   display: flex;
   margin-top: 6px;

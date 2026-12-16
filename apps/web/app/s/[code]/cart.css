@@ -88,6 +88,18 @@
   border-bottom: 1px solid var(--line);
   flex-wrap: wrap;
 }
+.extraChoice {
+  cursor: pointer;
+}
+.extraChoice span {
+  flex: 1;
+  min-width: 60px;
+}
+.extraChoice input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green);
+}
 .cartLine > div:first-child {
   flex: 1 1 115px;
   font-size: 14px;
