@@ -131,7 +131,11 @@ async def guest_photo(code: UUID, image_id: UUID, request: Request):
     ).hexdigest()[:24]
     try:
         await limit(state.cache, "photo-visitor:" + visitor, 300)
-        await limit(state.cache, "photo-menu:" + str(code), 12000)
+        async with state.identity.acquire(timeout=3) as db:
+            scope = await db.fetchval("SELECT identity.menu_scope($1)", code)
+        if not scope:
+            raise HTTPException(404, "Photo unavailable")
+        await limit(state.cache, "photo-menu:" + str(scope), 12000)
         async with state.identity.acquire(timeout=3) as db:
             return render(
                 await db.fetchval("SELECT identity.menu_photo($1,$2)", code, image_id)

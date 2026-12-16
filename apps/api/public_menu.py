@@ -1,8 +1,10 @@
 import hashlib
 import json
 from datetime import UTC, datetime
+from typing import Literal
 from uuid import UUID
 
+import asyncpg
 from fastapi import APIRouter, HTTPException, Request, Response
 from menu import require_owner
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
@@ -13,7 +15,64 @@ router = APIRouter()
 
 
 class Sharing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     enabled: StrictBool
+
+
+class CounterChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    menu_code: UUID
+    action: Literal["create", "replace", "revoke"]
+    code: UUID | None = None
+    label: str | None = Field(
+        default=None, min_length=1, max_length=48, pattern=r"^[^\x00-\x1f\x7f]+$"
+    )
+
+    @model_validator(mode="after")
+    def valid_change(self):
+        if (self.action == "create") != (self.code is None) or (
+            self.action == "revoke"
+        ) != (self.label is None):
+            raise ValueError("Invalid counter change")
+        return self
+
+
+@router.post("/v1/shops/counter-qr")
+async def manage_counter(shop_id: UUID, body: CounterChange, ctx=shop_context):
+    db = ctx[0]
+    await require_owner(db, shop_id)
+    await db.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", str(shop_id)
+    )
+    if not await db.fetchval(
+        "SELECT true FROM identity.public_menus WHERE shop_id=$1 AND code=$2",
+        shop_id,
+        body.menu_code,
+    ):
+        raise HTTPException(409, "Menu link changed")
+    try:
+        async with db.transaction():
+            if body.code:
+                removed = await db.fetchval(
+                    "DELETE FROM identity.counter_links WHERE shop_id=$1 AND code=$2 RETURNING true",
+                    shop_id,
+                    body.code,
+                )
+                if not removed:
+                    raise HTTPException(409, "Counter changed")
+            if body.label:
+                await db.execute(
+                    "INSERT INTO identity.counter_links(shop_id,label) VALUES($1,$2)",
+                    shop_id,
+                    body.label,
+                )
+            rows = await db.fetch(
+                "SELECT code,label FROM identity.counter_links WHERE shop_id=$1 ORDER BY lower(label)",
+                shop_id,
+            )
+            return {"counters": [dict(row) for row in rows]}
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(409, "Counter name in use") from None
 
 
 @router.post("/v1/shops/qr")
@@ -80,6 +139,7 @@ async def read_menu(db, cache, code: UUID):
         hours = json.loads(head["hours"])
         return {
             "shop": head["title"],
+            "counter": hours["counter"],
             "status": shop_status(hours, datetime.now(UTC)),
             "language": hours["language"],
             "items": json.loads(rows),
@@ -232,13 +292,17 @@ async def serve(
     try:
         await limit(cache, "ip:" + ip, 1200)
         await limit(cache, "visitor:" + visitor, 90)
-        await limit(cache, "shop:" + str(code), 3000)
+        async with request.app.state.identity.acquire(timeout=3) as db:
+            scope = await db.fetchval("SELECT identity.menu_scope($1)", code)
+        if not scope and not order:
+            raise HTTPException(404, "Menu unavailable")
+        await limit(cache, "shop:" + str(scope or code), 3000)
         if order and order.lines:
             await limit(cache, "cash:" + visitor, 6)
-            await limit(cache, "cash-shop:" + str(code), 120)
+            await limit(cache, "cash-shop:" + str(scope or code), 120)
         if cart:
             await limit(cache, "quote:" + visitor, 30)
-            await limit(cache, "quote-shop:" + str(code), 600)
+            await limit(cache, "quote-shop:" + str(scope), 600)
         async with request.app.state.identity.acquire(timeout=3) as db:
             if order:
                 return await submit_cash(db, code, order)

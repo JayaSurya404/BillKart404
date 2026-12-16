@@ -77,6 +77,8 @@ async def menu(shop_id: UUID, ctx=shop_context):
         """SELECT json_build_object(
         'shop', (SELECT name FROM identity.shops WHERE id=$1),
         'code', (SELECT code FROM identity.public_menus WHERE shop_id=$1),
+        'counters', COALESCE((SELECT json_agg(k ORDER BY lower(k.label)) FROM
+          (SELECT code,label FROM identity.counter_links WHERE shop_id=$1) k),'[]'),
         'categories', COALESCE((SELECT json_agg(c ORDER BY lower(c.name)) FROM
           (SELECT id,name,active,revision,schedule FROM identity.categories WHERE shop_id=$1) c),'[]'),
         'modifiers', COALESCE((SELECT json_agg(m ORDER BY lower(m.name)) FROM

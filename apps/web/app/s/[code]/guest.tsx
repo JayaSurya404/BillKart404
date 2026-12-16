@@ -8,6 +8,7 @@ import "./guest.css";
 import { useCart, type Dish } from "./cart";
 import "./cart.css";
 type Menu = {
+  counter: string | null;
   shop: string;
   language: string;
   status: "open" | "closed" | "paused";
@@ -143,6 +144,11 @@ export function GuestMenu({ code }: { code: string }) {
               {t.menu}
             </div>
             <h1>{menu.shop}</h1>
+            {menu.counter && (
+              <b>
+                {ta ? "கவுண்டர்" : "Counter"} · {menu.counter}
+              </b>
+            )}
             <span className={"hours " + menu.status}>
               <Clock3 size={16} />
               {t[menu.status]}

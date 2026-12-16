@@ -28,6 +28,7 @@ const sql = [
   "010_weight_units",
   "011_product_images",
   "012_scheduled_menus",
+  "013_counter_qr",
 ]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");

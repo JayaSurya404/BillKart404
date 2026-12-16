@@ -13,9 +13,11 @@ from public_menu import (
     Cart,
     CashLine,
     Counter,
+    CounterChange,
     Sharing,
     Submission,
     counter,
+    manage_counter,
     quote,
     share,
     submit_cash,
@@ -98,6 +100,7 @@ async def cash_flow():
         assert (await quote(db, code, mixed, instant))["total_paise"] == 6100
 
         async def rejected(lines):
+            assert code is not None
             with pytest.raises(HTTPException) as failed:
                 await submit_cash(db, code, Submission(attempt=uuid4(), lines=lines))
             assert failed.value.status_code == 409
@@ -147,7 +150,24 @@ async def cash_flow():
         with pytest.raises(HTTPException):
             await submit_cash(db, code, order)
         small.price = 1275
+        main_code = code
+        await manage_counter(
+            shop.id,
+            CounterChange(action="create", menu_code=main_code, label="Parcel"),
+            ctx,
+        )
+        code = await db.fetchval(
+            "SELECT code FROM identity.counter_links WHERE shop_id=$1", shop.id
+        )
+        assert (await quote(db, code, cart, instant))["total_paise"] == 2550
         created = await submit_cash(db, code, order)
+        assert created["counter"] == "Parcel"
+        await manage_counter(
+            shop.id, CounterChange(action="revoke", menu_code=main_code, code=code), ctx
+        )
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, Submission(attempt=uuid4(), lines=[small]))
+        assert await submit_cash(db, code, order) == created
         assert created["total"] == 5100 and created["status"] == "unpaid"
         assert created["token"] is None
         assert any(
@@ -172,6 +192,7 @@ async def cash_flow():
         with pytest.raises(HTTPException):
             await submit_cash(db, code, order)
         order.attempt = uuid4()
+        code = main_code
         item.revision = 1
         item.price_paise = 2600
         await save_menu(shop.id, item, ctx)
@@ -217,6 +238,7 @@ async def cash_flow():
             await counter(shop.id, lookup, staff)
         lookup.tender = 10000
         receipt = await counter(shop.id, lookup, staff)
+        assert receipt["counter"] == "Parcel"
         assert receipt["token"] == 1 and receipt["stage"] == "paid"
         assert receipt["status"] == "paid" and receipt["change"] == 4900
         assert await counter(shop.id, lookup, staff) == receipt
@@ -232,8 +254,10 @@ async def cash_flow():
         assert any(
             x["name"] == "Idli · Mini · 250 g" for x in view["orders"][0]["items"]
         )
+        assert view["orders"][0]["counter"] == "Parcel"
         assert set(view["orders"][0]) == {
             "reference",
+            "counter",
             "token",
             "day",
             "stage",

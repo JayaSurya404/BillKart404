@@ -3,6 +3,7 @@ export type Receipt = {
   token: number | null;
   stage: "pending" | "paid" | "preparing" | "ready" | "collected";
   reference: string;
+  counter: string | null;
   total: number;
   expires: string;
   received: string | null;
@@ -197,6 +198,11 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
                     ready: "Ready for pickup",
                     collected: "Collected",
                   }[receipt.stage]}
+            </div>
+          )}
+          {receipt.counter && (
+            <div>
+              {ta ? "கவுண்டர்" : "Counter"} · {receipt.counter}
             </div>
           )}
           <b>{receipt.reference}</b> · {rupees(receipt.total)}

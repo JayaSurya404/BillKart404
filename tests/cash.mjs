@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 
 // Isolated local fixture. No owner credentials or changes to an existing shop.
 const shop = randomUUID(),
+  root = randomUUID(),
   code = randomUUID(),
   category = randomUUID();
 function fixture(sql) {
@@ -64,9 +65,10 @@ try {
  UPDATE identity.products SET image_id='${photo}',thumbnail=decode('${hex}','hex')
  WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
  INSERT INTO identity.public_menus(shop_id,code,hours)
- SELECT '${shop}','${code}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
+ SELECT '${shop}','${root}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
- FROM (SELECT clock_timestamp() AT TIME ZONE 'Asia/Kolkata' AS local_time) t`);
+ FROM (SELECT clock_timestamp() AT TIME ZONE 'Asia/Kolkata' AS local_time) t;
+ INSERT INTO identity.counter_links(shop_id,code,label) VALUES('${shop}','${code}','Parcel')`);
   created = true;
   const context = await browser.newContext({
     viewport: { width: 320, height: 820 },
@@ -75,6 +77,7 @@ try {
   page.setDefaultTimeout(8000);
   const click = (name) => page.getByRole("button", { name }).click();
   await page.goto("http://127.0.0.1:3000/s/" + code);
+  await page.getByText("Counter · Parcel").waitFor();
   const picture = page.locator(".foodPhoto");
   await picture.waitFor();
   await picture.evaluate((img) => img.decode());
@@ -146,7 +149,7 @@ try {
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
     fixture(
-      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=34850 AND jsonb_array_length(items)=4 AND items @> '[{"weight_grams":250,"quantity":2}]' AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND counter_label='Parcel' AND total=34850 AND jsonb_array_length(items)=4 AND items @> '[{"weight_grams":250,"quantity":2}]' AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
     ),
     "1",
   );
@@ -156,7 +159,16 @@ try {
   await click("Check order status");
   await page.getByText(/Expired · unpaid/).waitFor();
   await click("Done");
-  fixture(`DELETE FROM identity.public_menus WHERE shop_id='${shop}'`);
+  fixture(`DELETE FROM identity.counter_links WHERE code='${code}'`);
+  assert.equal(
+    await page.evaluate(
+      async (path) => (await fetch(path)).status,
+      "/public-menu/" + root,
+    ),
+    200,
+  );
+  await page.reload();
+  await page.getByText("This menu link is unavailable.").waitFor();
   assert.equal(
     await page.evaluate(async (path) => (await fetch(path)).status, url),
     404,

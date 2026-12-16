@@ -5,7 +5,7 @@ import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
 import { Brand } from "../brand";
 import { Schedule, describe, type WindowSlot } from "./schedule";
 import { PhotoEditor } from "./photo";
-import { ShopQR } from "./qr";
+import { ShopQR, type Change, type Desk } from "./qr";
 import "./menu.css";
 
 type Category = {
@@ -31,6 +31,7 @@ type Modifier = Omit<
   product_id: string;
 };
 type Menu = {
+  counters: Desk[];
   modifiers: Modifier[];
   shop: string;
   code: string | null;
@@ -39,12 +40,12 @@ type Menu = {
 };
 type Entry = Category | Product | Modifier;
 const money = (p: number) => (p / 100).toFixed(2);
-async function request(entry?: Entry | { enabled: boolean }) {
+async function request(entry?: Entry | Change | { enabled: boolean }) {
   const shop = new URLSearchParams(location.search).get("shop");
-  const qr = entry && "enabled" in entry;
+  const qr = entry && ("enabled" in entry || "menu_code" in entry);
   const res = await fetch(
     "/merchant?action=" +
-      (qr ? "qr" : "menu") +
+      (entry && "menu_code" in entry ? "counter-qr" : qr ? "qr" : "menu") +
       "&shop=" +
       encodeURIComponent(shop ?? ""),
     {
@@ -117,10 +118,36 @@ export default function MenuPage() {
     setNotice("");
     try {
       const { code } = await request({ enabled });
-      setMenu({ ...menu, code });
+      setMenu({ ...menu, code, counters: code ? menu.counters : [] });
     } catch (e) {
       setError(
         e instanceof Error ? e.message : "Check the menu link and retry.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function manage(change: Change): Promise<Desk[] | undefined> {
+    if (!menu || busy) return;
+    setBusy(true);
+    setNotice("");
+    setError("");
+    try {
+      const { counters } = await request(change);
+      setMenu({ ...menu, counters });
+      setNotice(
+        change.action === "revoke"
+          ? "Counter QR revoked."
+          : change.action === "replace"
+            ? "New QR ready. Replace the old print."
+            : "Counter QR ready.",
+      );
+      return counters;
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Reload the menu to check counter links.",
       );
     } finally {
       setBusy(false);
@@ -510,6 +537,8 @@ export default function MenuPage() {
                 />
               )}
               <ShopQR
+                counters={menu.counters}
+                manage={manage}
                 shop={menu.shop}
                 code={menu.code}
                 busy={busy}

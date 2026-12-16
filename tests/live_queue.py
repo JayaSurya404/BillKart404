@@ -18,6 +18,8 @@ from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
     CashLine,
     Counter,
+    CounterChange,
+    manage_counter,
     Sharing,
     Submission,
     counter,
@@ -95,10 +97,23 @@ async def run():
                 revision=0,
             )
             await save_menu(shop.id, extra, ctx)
-            code = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
+            root = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
+            assert root
+            for name in ("Dining", "Parcel"):
+                await manage_counter(
+                    shop.id,
+                    CounterChange(action="create", label=name, menu_code=root),
+                    ctx,
+                )
+            routes = await db.fetch(
+                "SELECT code,label FROM identity.counter_links WHERE shop_id=$1",
+                shop.id,
+            )
+            assert len(routes) == 2
         try:
 
-            async def pay():
+            async def pay(route):
+                code = route["code"]
                 async with pool.acquire() as db, db.transaction():
                     ctx = await owner(db)
                     order = Submission(
@@ -119,9 +134,10 @@ async def run():
                     assert receipt == await counter(shop.id, body, ctx)
                     assert receipt["items"][0]["name"] == "Idli · Large · 1 kg + Ghee"
                     assert receipt["change"] == 300
+                    assert receipt["counter"] == route["label"]
                     return receipt["token"]
 
-            tokens = await asyncio.gather(*(pay() for _ in range(16)))
+            tokens = await asyncio.gather(*(pay(routes[i % 2]) for i in range(16)))
             assert sorted(tokens) == list(range(1, 17))
             async with asyncio.timeout(10):
                 async for event in pub.listen():
@@ -133,6 +149,8 @@ async def run():
                 await owner(db)
                 orders = (await board(db, shop.id))["orders"]
                 assert len(orders) == 16
+                assert sum(o["counter"] == "Dining" for o in orders) == 8
+                assert sum(o["counter"] == "Parcel" for o in orders) == 8
                 assert all(
                     o["items"][0]["name"] == "Idli · Large · 1 kg + Ghee"
                     for o in orders

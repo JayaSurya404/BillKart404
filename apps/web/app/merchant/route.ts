@@ -9,7 +9,14 @@ async function handle(req: NextRequest) {
       req.headers.get("content-type") !== "application/json")
   )
     return new Response(null, { status: 403 });
-  const menu = ["menu", "qr", "counter", "kitchen", "socket"].includes(action);
+  const menu = [
+    "menu",
+    "qr",
+    "counter-qr",
+    "counter",
+    "kitchen",
+    "socket",
+  ].includes(action);
   const shop = req.nextUrl.searchParams.get("shop") ?? "";
   if (menu && !/^[a-f0-9-]{36}$/i.test(shop))
     return new Response(null, { status: 400, headers });

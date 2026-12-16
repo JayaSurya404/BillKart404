@@ -1,26 +1,70 @@
 import { QRCodeSVG } from "qrcode.react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Download, Printer, QrCode } from "lucide-react";
 
+export type Desk = { label: string; code: string };
+export type Change = {
+  menu_code: string;
+  action: "create" | "replace" | "revoke";
+  code?: string;
+  label?: string;
+};
 export function ShopQR({
+  counters,
+  manage,
   shop,
   code,
   busy,
   share,
 }: {
+  counters: Desk[];
+  manage: (change: Change) => Promise<Desk[] | undefined>;
   shop: string;
   code: string | null;
   busy: boolean;
   share: (enabled: boolean) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
-  const url = code ? window.location.origin + "/s/" + code : "";
+  const [selected, select] = useState("");
+  const [label, setLabel] = useState("");
+  const desk = counters.find((c) => c.code === selected);
+  const url = code ? window.location.origin + "/s/" + (desk?.code ?? code) : "";
+  async function change(action: Change["action"]) {
+    if (!code || busy) return;
+    if (
+      action !== "create" &&
+      (!desk ||
+        !confirm(
+          "Stop the printed QR for " +
+            desk.label +
+            "? Existing orders will keep their original counter.",
+        ))
+    )
+      return;
+    const name = label.trim() || desk?.label;
+    const updated = await manage({
+      action,
+      menu_code: code,
+      code: action === "create" ? undefined : desk?.code,
+      label: action === "revoke" ? undefined : name,
+    });
+    if (updated) {
+      select(
+        action === "revoke"
+          ? ""
+          : (updated.find((c) => c.label === name)?.code ?? ""),
+      );
+      setLabel("");
+    }
+  }
   function download() {
     if (!svg.current) return;
     const xml = new XMLSerializer().serializeToString(svg.current);
     const link = document.createElement("a");
     link.href = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml" }));
-    link.download = "billkart-menu.svg";
+    link.download = desk
+      ? "billkart-counter-" + desk.code.slice(0, 8) + ".svg"
+      : "billkart-menu.svg";
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -28,7 +72,7 @@ export function ShopQR({
     <details className="qrSheet">
       <summary>
         <QrCode size={20} />
-        Customer menu QR
+        Customer menu & counter QRs
       </summary>
       {!code ? (
         <>
@@ -46,9 +90,63 @@ export function ShopQR({
         </>
       ) : (
         <>
+          <div className="counterTools">
+            <label>
+              QR to print
+              <select
+                disabled={busy}
+                value={desk?.code ?? ""}
+                onChange={(e) => {
+                  select(e.target.value);
+                  setLabel("");
+                }}
+              >
+                <option value="">Main shop menu</option>
+                {counters.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    Counter · {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Counter name
+              <input
+                maxLength={48}
+                placeholder={desk?.label ?? "e.g. Parcel pickup"}
+                value={label}
+                disabled={busy}
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </label>
+            <div className="actions">
+              <button
+                disabled={busy || !label.trim()}
+                onClick={() => change("create")}
+              >
+                Add counter
+              </button>
+              {desk && (
+                <>
+                  <button disabled={busy} onClick={() => change("replace")}>
+                    Replace QR
+                  </button>
+                  <button disabled={busy} onClick={() => change("revoke")}>
+                    Revoke counter
+                  </button>
+                </>
+              )}
+            </div>
+            <small>
+              {desk
+                ? "Replace QR issues a new code. Leave the name empty to keep it."
+                : "Each counter has its own QR. Guests see its name on the menu and receipt."}
+            </small>
+          </div>
           <div className="qrPoster">
             <strong>BillKart</strong>
             <h2>{shop}</h2>
+            {desk && <b>Counter · {desk.label}</b>}
             <QRCodeSVG
               ref={svg}
               value={url}
@@ -73,19 +171,21 @@ export function ShopQR({
               <Printer size={16} />
               Print
             </button>
-            <button
-              disabled={busy}
-              onClick={() => {
-                if (
-                  confirm(
-                    "Disable this link? Existing prints will stop working. Re-enabling creates a new QR.",
+            {!desk && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Disable the menu and ALL counter links? Existing prints will stop working. Re-enabling creates a new menu QR.",
+                    )
                   )
-                )
-                  share(false);
-              }}
-            >
-              Disable link
-            </button>
+                    share(false);
+                }}
+              >
+                Disable all links
+              </button>
+            )}
           </div>
         </>
       )}

@@ -10,7 +10,17 @@ from fastapi import FastAPI, HTTPException, Request
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, menu, save_menu
 from photos import change_photo, owner_photo, save_photo, thumbnail
-from public_menu import Cart, Line, Sharing, limit, quote, read_menu, share
+from public_menu import (
+    Cart,
+    CounterChange,
+    Line,
+    Sharing,
+    limit,
+    manage_counter,
+    quote,
+    read_menu,
+    share,
+)
 from pydantic import ValidationError
 from redis.asyncio import Redis
 from shops import save
@@ -103,6 +113,7 @@ async def exercise():
         assert (await share(a.id, on, ctx))["code"] == code
         expected = {
             "shop": a.name,
+            "counter": None,
             "language": "Both",
             "status": "paused",
             "items": [
@@ -259,6 +270,49 @@ async def exercise():
         a.language = "Tamil"
         await save(a, ctx)
         assert (await read_menu(db, cache, code))["language"] == "Tamil"
+
+        async def create(label):
+            await manage_counter(
+                a.id, CounterChange(action="create", menu_code=code, label=label), ctx
+            )
+            return await db.fetchval(
+                "SELECT code FROM identity.counter_links WHERE shop_id=$1 AND label=$2",
+                a.id,
+                label,
+            )
+
+        parcel = await create("Parcel")
+        dine = await create("Dining")
+        assert len((await menu(a.id, ctx))["counters"]) == 2
+        assert (await read_menu(db, cache, parcel))["counter"] == "Parcel"
+        assert await public_photo(parcel, last) == data
+        assert await db.fetchval(
+            "SELECT identity.menu_scope($1)=identity.menu_scope($2)", code, parcel
+        )
+        with pytest.raises(HTTPException):
+            await manage_counter(
+                b.id, CounterChange(action="revoke", menu_code=other, code=parcel), ctx
+            )
+        with pytest.raises(HTTPException):
+            await manage_counter(
+                a.id,
+                CounterChange(
+                    action="replace", menu_code=code, code=parcel, label="DINING"
+                ),
+                ctx,
+            )
+        assert await public_photo(parcel, last) == data
+        await manage_counter(
+            a.id,
+            CounterChange(action="replace", menu_code=code, code=parcel, label="பார்சல்"),
+            ctx,
+        )
+        assert await public_photo(parcel, last) is None
+        with pytest.raises(HTTPException):
+            await read_menu(db, cache, parcel)
+        with pytest.raises(HTTPException):
+            await quote(db, parcel, cart, evening)
+        assert (await read_menu(db, cache, dine))["counter"] == "Dining"
         await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(uuid4()))
         with pytest.raises(HTTPException) as foreign:
             await save_photo(db, a.id, item.id, 8, None)
@@ -270,6 +324,12 @@ async def exercise():
             await share(a.id, Sharing(enabled=False), ctx)
         assert denied.value.status_code == 403
         assert not await db.fetch("SELECT * FROM identity.public_menus")
+        assert not await db.fetch("SELECT * FROM identity.counter_links")
+        with pytest.raises(HTTPException) as denied_link:
+            await manage_counter(
+                a.id, CounterChange(action="revoke", menu_code=code, code=dine), ctx
+            )
+        assert denied_link.value.status_code == 403
         await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(actor))
         await share(a.id, Sharing(enabled=False), ctx)
         assert await public_photo(code, last) is None
@@ -279,6 +339,9 @@ async def exercise():
         with pytest.raises(HTTPException):
             await quote(db, code, cart, evening)
         assert (await share(a.id, on, ctx))["code"] != code
+        assert not (await menu(a.id, ctx))["counters"]
+        with pytest.raises(HTTPException):
+            await read_menu(db, cache, dine)
         key = "test:" + str(uuid4())
         await limit(cache, key, 1)
         with pytest.raises(HTTPException) as blocked:

@@ -309,7 +309,29 @@
 .qrSheet[open] svg {
   transform: none;
 }
+.counterTools {
+  display: grid;
+  gap: 12px;
+  max-width: 480px;
+  margin: 14px auto;
+  background: #f4faf7;
+  padding: 16px;
+  border-radius: 16px;
+}
+.counterTools label {
+  font-weight: 700;
+}
+.counterTools input,
+.counterTools select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.counterTools .actions {
+  flex-wrap: wrap;
+}
 .qrPoster {
+  overflow-wrap: anywhere;
   text-align: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -338,6 +360,7 @@
   }
   .catalog:has(.qrSheet[open] .qrPoster) > header,
   .catalog:has(.qrSheet[open] .qrPoster) main > :not(.qrSheet),
+  .counterTools,
   .qrSheet[open]:has(.qrPoster) summary,
   .qrSheet[open] .actions {
     display: none;
