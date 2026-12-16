@@ -1,10 +1,10 @@
 import json
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 import asyncpg
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 from shops import shop_context
 
 router = APIRouter(prefix="/v1/shops/menu")
@@ -17,7 +17,25 @@ class Record(BaseModel):
     active: StrictBool
 
 
+class ServiceWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    days: list[Annotated[int, Field(strict=True, ge=0, le=6)]] = Field(
+        min_length=1, max_length=7
+    )
+    opens: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    closes: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+
+    @model_validator(mode="after")
+    def valid_window(self):
+        if self.opens == self.closes or len(set(self.days)) != len(self.days):
+            raise ValueError(
+                "Use distinct days and different opening and closing times"
+            )
+        return self
+
+
 class Category(Record):
+    schedule: list[ServiceWindow] = Field(default_factory=list, max_length=14)
     kind: Literal["category"]
     name: str = Field(min_length=1, max_length=60)
 
@@ -60,7 +78,7 @@ async def menu(shop_id: UUID, ctx=shop_context):
         'shop', (SELECT name FROM identity.shops WHERE id=$1),
         'code', (SELECT code FROM identity.public_menus WHERE shop_id=$1),
         'categories', COALESCE((SELECT json_agg(c ORDER BY lower(c.name)) FROM
-          (SELECT id,name,active,revision FROM identity.categories WHERE shop_id=$1) c),'[]'),
+          (SELECT id,name,active,revision,schedule FROM identity.categories WHERE shop_id=$1) c),'[]'),
         'modifiers', COALESCE((SELECT json_agg(m ORDER BY lower(m.name)) FROM
           (SELECT id,product_id,name,tamil,price_paise,available,active,revision
            FROM identity.modifiers WHERE shop_id=$1) m),'[]'),
@@ -80,9 +98,12 @@ async def save_menu(
     await require_owner(db, shop_id)
     args = (shop_id, entry.id, entry.name, entry.active)
     if isinstance(entry, Category):
-        insert = "INSERT INTO identity.categories(shop_id,id,name,active) VALUES($1,$2,$3,$4)"
-        update = """UPDATE identity.categories SET name=$3,active=$4,revision=revision+1
-                    WHERE shop_id=$1 AND id=$2 AND revision=$5"""
+        args = (*args, json.dumps([slot.model_dump() for slot in entry.schedule]))
+        insert = "INSERT INTO identity.categories(shop_id,id,name,active,schedule) VALUES($1,$2,$3,$4,$5)"
+        update = """UPDATE identity.categories SET schedule=$5,name=$3,active=$4,revision=revision+1
+                    WHERE shop_id=$1 AND id=$2 AND revision=$6"""
+        if entry.revision and "schedule" not in entry.model_fields_set:
+            update += " AND schedule='[]'::jsonb"
     elif isinstance(entry, Modifier):
         args = (
             *args,

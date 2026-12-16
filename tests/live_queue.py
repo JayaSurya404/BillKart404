@@ -14,7 +14,7 @@ from redis.asyncio import Redis
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 from kitchen import CHANNEL, Action, board
 from main import Settings
-from menu import Category, Modifier, save_menu
+from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
     CashLine,
     Counter,
@@ -70,6 +70,9 @@ async def run():
             cat = Category(
                 kind="category", id=uuid4(), name="Test", active=True, revision=0
             )
+            cat.schedule = [
+                ServiceWindow(days=list(range(7)), opens=shop.opens, closes=shop.closes)
+            ]
             await save_menu(shop.id, cat, ctx)
             item = dish(cat.id)
             await save_menu(shop.id, item, ctx)

@@ -95,6 +95,21 @@ try {
     url,
   );
   assert.ok(loaded.every(Boolean));
+  fixture(`UPDATE identity.categories SET schedule=jsonb_build_array(jsonb_build_object(
+    'days',array[(extract(isodow FROM clock_timestamp() AT TIME ZONE 'Asia/Kolkata')::int+1)%7],
+    'opens','07:00','closes','11:00')), revision=revision+1 WHERE shop_id='${shop}'`);
+  await page.reload();
+  await page.getByText("No items listed yet").waitFor();
+  assert.equal(await picture.count(), 0);
+  assert.equal(
+    await page.evaluate(async (path) => (await fetch(path)).status, url),
+    404,
+  );
+  fixture(`UPDATE identity.categories c SET schedule=jsonb_build_array(
+    m.hours-'paused'-'language'),revision=revision+1 FROM identity.public_menus m
+    WHERE c.shop_id=m.shop_id AND c.shop_id='${shop}'`);
+  await page.reload();
+  await picture.waitFor();
   await click("Add Mysore Pak · 500 g");
   fixture(
     `UPDATE identity.products SET weight_grams=250,revision=revision+1 WHERE shop_id='${shop}' AND name='Mysore Pak'`,

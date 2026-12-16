@@ -56,14 +56,22 @@ async def limit(cache, key: str, maximum: int):
 
 async def read_menu(db, cache, code: UUID):
     for _ in range(2):
-        head = await db.fetchrow("SELECT * FROM identity.menu_head($1)", code)
+        head = await db.fetchrow(
+            """SELECT *,floor(extract(epoch FROM statement_timestamp())/60)::bigint AS minute
+          FROM identity.menu_head($1)""",
+            code,
+        )
         if not head:
             raise HTTPException(404, "Menu unavailable")
-        key = f"public:v5:rows:{code}:{head['version']}"
+        key = f"public:v6:rows:{code}:{head['version']}:{head['minute']}"
         rows = await cache.get(key)
         if rows is None:
             rows = await db.fetchval(
-                "SELECT identity.menu_items($1,$2,NULL)", code, head["version"]
+                """SELECT identity.menu_items($1,$2,NULL)
+                   WHERE floor(extract(epoch FROM statement_timestamp())/60)::bigint=$3""",
+                code,
+                head["version"],
+                head["minute"],
             )
             if rows is None:
                 continue

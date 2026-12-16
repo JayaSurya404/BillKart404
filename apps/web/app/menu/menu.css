@@ -118,6 +118,44 @@
   font-size: 14px;
   margin-top: 3px;
 }
+.service {
+  margin: 22px 0;
+}
+.service p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #486b61;
+}
+.catalog .service .period {
+  background: #f4faf7;
+  border-radius: 14px;
+  padding: 14px;
+  margin: 18px 0;
+}
+.period legend {
+  font-weight: 700;
+}
+.period .days {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.catalog .period .days button {
+  padding: 8px 10px;
+  min-height: 40px;
+}
+.period .times {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 10px;
+}
+.period .times input {
+  min-width: 0;
+}
+.period .actions {
+  justify-content: space-between;
+}
 .photoEditor {
   width: min(440px, 94vw);
   max-height: 88dvh;

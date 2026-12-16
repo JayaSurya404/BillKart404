@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import datetime
 from uuid import uuid4
 
@@ -7,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import FastAPI, HTTPException, Request
 from main import Settings
-from menu import Category, Modifier, save_menu
+from menu import Category, Modifier, ServiceWindow, menu, save_menu
 from photos import change_photo, owner_photo, save_photo, thumbnail
 from public_menu import Cart, Line, Sharing, limit, quote, read_menu, share
 from pydantic import ValidationError
@@ -16,6 +17,25 @@ from shops import save
 from test_menu import dish
 from test_photos import sample
 from test_shops import profile
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"days": []},
+        {"days": [True]},
+        {"days": [0, 0]},
+        {"days": [7]},
+        {"opens": "24:00"},
+        {"closes": "10:60"},
+        {"opens": "11:00"},
+    ],
+)
+def test_invalid_schedule(change):
+    with pytest.raises(ValidationError):
+        ServiceWindow.model_validate(
+            {"days": [0], "opens": "07:00", "closes": "11:00", **change}
+        )
 
 
 async def exercise():
@@ -35,6 +55,29 @@ async def exercise():
     tx = db.transaction()
     await tx.start()
     try:
+        slots = json.dumps(
+            [
+                {"days": [6], "opens": "22:00", "closes": "02:00"},
+                {"days": [0], "opens": "07:00", "closes": "11:00"},
+            ]
+        )
+        for instant, expected_open in [
+            ("2026-12-13T21:59", False),
+            ("2026-12-13T22:00", True),
+            ("2026-12-14T01:59", True),
+            ("2026-12-14T02:00", False),
+            ("2026-12-14T07:00", True),
+            ("2026-12-14T11:00", False),
+            ("2026-12-15T07:00", False),
+        ]:
+            assert (
+                await db.fetchval(
+                    "SELECT identity.in_service($1,$2)",
+                    slots,
+                    datetime.fromisoformat(instant),
+                )
+                is expected_open
+            )
         actor = uuid4()
         await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(actor))
         ctx = (
@@ -77,7 +120,14 @@ async def exercise():
             ],
         }
         assert await read_menu(db, cache, code) == expected
-        assert 0 < await cache.ttl(f"public:v5:rows:{code}:1") <= 120
+        minute = await db.fetchval(
+            "SELECT floor(extract(epoch FROM statement_timestamp())/60)::bigint"
+        )
+        ttls = [
+            await cache.ttl(f"public:v6:rows:{code}:1:{m}")
+            for m in (minute, minute - 1)
+        ]
+        assert 0 < max(ttls) <= 120
         cart = Cart(lines=[Line(id=item.id, quantity=3)])
         evening = datetime.fromisoformat("2026-12-13T21:00:00+05:30")
         assert (await quote(db, code, cart, evening))["status"] == "paused"
@@ -179,6 +229,29 @@ async def exercise():
         assert await public_photo(code, last) is None
         cat.revision = 2
         cat.active = True
+        await save_menu(a.id, cat, ctx)
+        assert await public_photo(code, last) == data
+        today = await db.fetchval(
+            "SELECT extract(isodow FROM statement_timestamp() AT TIME ZONE 'Asia/Kolkata')::int-1"
+        )
+        cat.revision = 3
+        cat.schedule = [
+            ServiceWindow(days=[(today + 2) % 7], opens="07:00", closes="11:00")
+        ]
+        await save_menu(a.id, cat, ctx)
+        assert (await menu(a.id, ctx))["categories"][0]["schedule"] == [
+            cat.schedule[0].model_dump()
+        ]
+        assert not (await read_menu(db, cache, code))["items"]
+        assert await public_photo(code, last) is None
+        old_client = Category(
+            kind="category", id=cat.id, name=cat.name, revision=4, active=True
+        )
+        with pytest.raises(HTTPException) as stale_edit:
+            await save_menu(a.id, old_client, ctx)
+        assert stale_edit.value.status_code == 409
+        cat.revision = 4
+        cat.schedule = []
         await save_menu(a.id, cat, ctx)
         assert await public_photo(code, last) == data
         a.revision = 3

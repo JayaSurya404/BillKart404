@@ -3,11 +3,18 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
 import { Brand } from "../brand";
+import { Schedule, describe, type WindowSlot } from "./schedule";
 import { PhotoEditor } from "./photo";
 import { ShopQR } from "./qr";
 import "./menu.css";
 
-type Category = { id: string; revision: number; name: string; active: boolean };
+type Category = {
+  schedule?: WindowSlot[];
+  id: string;
+  revision: number;
+  name: string;
+  active: boolean;
+};
 type Product = Category & {
   category_id: string;
   parent_id?: string | null;
@@ -81,6 +88,7 @@ async function request(entry?: Entry | { enabled: boolean }) {
 export default function MenuPage() {
   const [photo, setPhoto] = useState<Product>();
   const [menu, setMenu] = useState<Menu>();
+  const [schedule, setSchedule] = useState<WindowSlot[]>([]);
   const [unit, setUnit] = useState("each");
   const [weight, setWeight] = useState("");
   const [edit, setEdit] = useState<Entry>();
@@ -124,6 +132,7 @@ export default function MenuPage() {
     const grams = "category_id" in entry ? entry.weight_grams : null;
     setUnit(!grams ? "each" : grams >= 1000 ? "kg" : "g");
     setWeight(grams ? String(grams >= 1000 ? grams / 1000 : grams) : "");
+    setSchedule(entry.schedule ?? []);
     setEdit(entry);
   }
   function fresh() {
@@ -233,7 +242,13 @@ export default function MenuPage() {
         price_paise,
         available: data.has("available"),
       });
-    } else void save({ ...edit, name, active });
+    } else {
+      if (schedule.some((s) => !s.days.length || s.opens === s.closes))
+        return setError(
+          "Select days and different start and end times for each period.",
+        );
+      void save({ ...edit, name, active, schedule });
+    }
   }
   const products = menu?.products ?? [];
   const categories = menu?.categories ?? [];
@@ -430,6 +445,7 @@ export default function MenuPage() {
                   </label>
                 </>
               )}
+              {!priced && <Schedule slots={schedule} change={setSchedule} />}
               <label>
                 <input
                   type="checkbox"
@@ -528,7 +544,7 @@ export default function MenuPage() {
               {selected && (
                 <button disabled={busy} onClick={() => start(selected)}>
                   <Pencil size={15} />
-                  Edit category
+                  Edit category & schedule
                 </button>
               )}
               {!visible.length && (
@@ -559,6 +575,9 @@ export default function MenuPage() {
                       {c.name}
                       {!c.active && " · Hidden"}
                     </h2>
+                    {c.schedule?.map((slot, i) => (
+                      <small key={i}>{describe(slot)}</small>
+                    ))}
                     {rows.map((p) => (
                       <div key={p.id} className="dish">
                         <div>

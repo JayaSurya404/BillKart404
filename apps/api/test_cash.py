@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from kitchen import Action, board
 from main import Settings
-from menu import Category, Modifier, save_menu
+from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
     Cart,
     CashLine,
@@ -118,6 +118,20 @@ async def cash_flow():
         snapshot = await submit_cash(db, code, configured)
         assert snapshot["total"] == 6100
         assert any(x["tamil"] == "இட்லி · மினி · 250 g + நெய்" for x in snapshot["items"])
+        cat.revision = 1
+        cat.schedule = [
+            ServiceWindow(days=[(now.weekday() + 2) % 7], opens="07:00", closes="11:00")
+        ]
+        await save_menu(shop.id, cat, ctx)
+        assert (await quote(db, code, mixed, instant))["status"] == "unavailable"
+        await rejected([small, custom])
+        assert await submit_cash(db, code, configured) == snapshot
+        cat.revision = 2
+        cat.schedule = [
+            ServiceWindow(days=list(range(7)), opens=shop.opens, closes=shop.closes)
+        ]
+        await save_menu(shop.id, cat, ctx)
+        assert (await quote(db, code, mixed, instant))["total_paise"] == 6100
         extra.revision = 1
         extra.price_paise = 600
         await save_menu(shop.id, extra, ctx)
