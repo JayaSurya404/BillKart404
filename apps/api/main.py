@@ -6,6 +6,8 @@ from uuid import UUID
 import asyncpg
 import httpx2
 from fastapi import FastAPI, Response
+from finance import router as finance_router
+from finance import run_finance
 from gateway import enabled, reconcile
 from gateway import router as gateway_router
 from identity import router
@@ -99,6 +101,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         workers = [asyncio.create_task(run_live(app.state))]
         if enabled(settings):
             workers.append(asyncio.create_task(reconcile(app.state)))
+            workers.append(asyncio.create_task(run_finance(app.state)))
         try:
             yield
         finally:
@@ -110,6 +113,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
 app.include_router(gateway_router)
+app.include_router(finance_router)
 app.include_router(shop_router)
 app.include_router(menu_router)
 app.include_router(photo_router)

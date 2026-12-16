@@ -1,0 +1,172 @@
+.finance {
+  padding-bottom: 72px;
+  max-width: 1100px;
+  overflow-wrap: anywhere;
+}
+.finance header,
+.finTitle,
+.finance nav,
+.finRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.finance header a,
+.finance button,
+.finance h2,
+.finance .attention {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.finTitle {
+  margin: 42px 0 22px;
+}
+.finTitle h1 {
+  font-size: clamp(36px, 6vw, 56px);
+  letter-spacing: -0.05em;
+  line-height: 1.1;
+  margin: 4px 0;
+}
+.finance h2 {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  margin: 32px 0 14px;
+  flex-wrap: wrap;
+}
+.finance small {
+  display: block;
+  color: #46675d;
+  font-size: 13px;
+  letter-spacing: 0;
+  margin-top: 3px;
+}
+.finance button,
+.finance input:not([type="checkbox"]),
+.finance select {
+  border: 1px solid #86ac9d;
+  border-radius: 10px;
+  background: white;
+  padding: 11px 14px;
+  color: var(--ink);
+  font: inherit;
+  min-height: 44px;
+  max-width: 100%;
+}
+.finance button {
+  cursor: pointer;
+  font-weight: 750;
+  font-size: 14px;
+}
+.finance button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.finance .submit,
+.finance button:hover:not(:disabled) {
+  background: var(--green);
+  color: white;
+}
+.finGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 12px;
+}
+.finGrid > div,
+.finance section,
+.finance dialog {
+  border-radius: 18px;
+  background: white;
+  border: 1px solid var(--line);
+  padding: 18px;
+}
+.finGrid strong {
+  display: block;
+  font-size: clamp(19px, 2vw, 26px);
+  margin-top: 6px;
+  letter-spacing: -0.04em;
+}
+.finance section {
+  margin: 14px 0;
+  padding: 2px 22px;
+}
+.finance .payout {
+  background: var(--ink);
+  color: white;
+  padding: 22px;
+}
+.finance .payout h2,
+.finance dialog h2 {
+  margin: 0;
+}
+.finance .payout p {
+  margin: 8px 0;
+  font-size: 14px;
+}
+.finRow {
+  padding: 18px 0;
+  font-size: 14px;
+}
+.finRow + .finRow {
+  border-top: 1px solid var(--line);
+}
+.finRow > div:first-child {
+  flex: 1;
+  min-width: min(240px, 100%);
+}
+.finance .attention,
+.finance [role="alert"] {
+  color: #983600;
+}
+.finance .payout [role="alert"] {
+  color: #ffd383;
+}
+.finance [role="status"] {
+  background: #e0f7ec;
+  border-radius: 12px;
+  padding: 12px;
+}
+.finance dialog {
+  width: min(420px, 94vw);
+  color: var(--ink);
+  padding: 24px;
+}
+.finance dialog::backdrop {
+  background: rgba(9, 36, 30, 0.58);
+}
+.finance label {
+  display: block;
+  font-weight: 700;
+  font-size: 14px;
+  margin: 16px 0;
+}
+.finance input:not([type="checkbox"]),
+.finance select {
+  width: 100%;
+  margin-top: 6px;
+}
+.finance input[type="checkbox"] {
+  accent-color: var(--green);
+  vertical-align: middle;
+  width: 18px;
+  height: 18px;
+}
+@media (max-width: 560px) {
+  .finance section {
+    padding: 4px 14px;
+  }
+  .finance .payout {
+    padding: 16px;
+  }
+  .finRow {
+    gap: 12px;
+  }
+  .finRow > div:first-child {
+    flex-basis: 100%;
+  }
+  .finance dialog {
+    padding: 16px;
+  }
+}

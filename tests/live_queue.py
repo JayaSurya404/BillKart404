@@ -13,6 +13,7 @@ from fastapi import HTTPException
 from redis.asyncio import Redis
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
+from finance import Refund, reserve as reserve_refund
 from kitchen import CHANNEL, Action, board
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, save_menu
@@ -169,6 +170,31 @@ async def run():
                         Action(reference=orders[0]["reference"], stage=stage),
                     )
                 assert len((await board(db, shop.id))["orders"]) == 15
+
+            async def return_cash():
+                async with pool.acquire() as db, db.transaction():
+                    ctx = await owner(db)
+                    try:
+                        await reserve_refund(
+                            db,
+                            shop.id,
+                            Refund(
+                                reference=orders[0]["reference"],
+                                request_id=uuid4(),
+                                method="cash",
+                                amount=3000,
+                                balance=4700,
+                                reason="return",
+                                cash_returned=True,
+                            ),
+                        )
+                        return 1
+                    except HTTPException as exc:
+                        assert exc.status_code == 409
+                        return 0
+
+            assert sum(await asyncio.gather(*(return_cash() for _ in range(8)))) == 1
+            print("One cash return across eight stale balance claims passed")
             async with pool.acquire() as db, db.transaction():
                 await save_rules(
                     shop.id,

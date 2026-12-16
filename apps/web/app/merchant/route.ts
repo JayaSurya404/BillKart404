@@ -17,6 +17,8 @@ async function handle(req: NextRequest) {
     "counter",
     "assisted",
     "upi",
+    "finance",
+    "refund",
     "stock",
     "cancel",
     "kitchen",
@@ -27,7 +29,11 @@ async function handle(req: NextRequest) {
     return new Response(null, { status: 400, headers });
   if (
     (!menu && !["", "invite", "join"].includes(action)) ||
-    (!post && action && action !== "menu" && action !== "kitchen")
+    (!post &&
+      action &&
+      action !== "menu" &&
+      action !== "kitchen" &&
+      action !== "finance")
   )
     return new Response(null, { status: 404 });
   try {
@@ -37,10 +43,21 @@ async function handle(req: NextRequest) {
     const body = post ? await req.text() : undefined;
     if (body && body.length > (action === "assisted" ? 24576 : 4096))
       return new Response(null, { status: 413, headers });
+    const offset = req.nextUrl.searchParams.get("offset") ?? "0";
+    if (action === "finance" && !/^\d{1,9}$/.test(offset))
+      return new Response(null, { status: 400, headers });
     const result = await fetch(
       api +
         "/v1/shops" +
-        (menu ? "/" + action + "?shop_id=" + shop : action ? "/" + action : ""),
+        (menu
+          ? "/" +
+            action +
+            "?shop_id=" +
+            shop +
+            (action === "finance" ? "&offset=" + offset : "")
+          : action
+            ? "/" + action
+            : ""),
       {
         method: req.method,
         headers: {

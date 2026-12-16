@@ -8,6 +8,7 @@ import asyncpg
 import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
+from finance import Refund, reserve
 from kitchen import Action, board
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, save_menu
@@ -493,6 +494,58 @@ async def lifecycle():
         assert next_bill["source"] == "staff"
         pay.reference = next_bill["reference"]
         assert (await counter(shop.id, pay, ctx))["token"] == 2
+        sql = "SELECT identity.finance_report($1,0)"
+        initial = json.loads(await db.fetchval(sql, shop.id))
+        assert initial["cash"] == 5100 and initial["alerts"] == 1
+        ret = Refund(
+            reference=void.reference,
+            request_id=uuid4(),
+            amount=500,
+            balance=2550,
+            method="cash",
+            reason="cancelled",
+            cash_returned=True,
+        )
+        assert await db.fetchval(sql, uuid4()) is None
+        with pytest.raises(HTTPException):
+            await reserve(db, uuid4(), ret)
+        await switch(cashier_id)
+        assert await db.fetchval(sql, shop.id) is None
+        with pytest.raises(HTTPException):
+            await reserve(db, shop.id, ret)
+        await switch(actor)
+        assert await reserve(db, shop.id, ret) == {"status": "processed"}
+        assert await reserve(db, shop.id, ret) == {"status": "processed"}
+        with pytest.raises(HTTPException):
+            await reserve(db, shop.id, ret.model_copy(update={"amount": 501}))
+        ret.request_id = uuid4()
+        with pytest.raises(HTTPException):
+            await reserve(db, shop.id, ret)
+        ret.balance = 2050
+        ret.amount = 2051
+        with pytest.raises(HTTPException):
+            await reserve(db, shop.id, ret)
+        ret.amount = 2050
+        await reserve(db, shop.id, ret)
+        final = json.loads(await db.fetchval(sql, shop.id))
+        assert final["cash"] == final["refunds"] == 2550 and final["alerts"] == 0
+        assert len(final["journal"]) == 4 and final["gross"] == 5100
+        acct = (db, "books@example.com", key)
+        grant = Join(
+            **await invite(Invite(id=shop.id, email=acct[1], role="accountant"), ctx)
+        )
+        await switch(uuid4())
+        await join(grant, acct)
+        assert json.loads(await db.fetchval(sql, shop.id))["role"] == "accountant"
+        with pytest.raises(HTTPException):
+            await reserve(db, shop.id, ret)
+        await switch(actor)
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.execute("DELETE FROM identity.journal")
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.fetch("SELECT * FROM identity.finance_claim($1)", shop.id)
         # Database handoff only. No provider replies or payment success fixtures.
         await stock(shop.id, Stock(id=item.id, units=2, revision=4), ctx)
         ticket.attempt = uuid4()

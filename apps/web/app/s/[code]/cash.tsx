@@ -1,6 +1,7 @@
 import { useCallback, useState, useEffect } from "react";
 import { Upi } from "./upi";
 export type Receipt = {
+  returned: number;
   method: "cash" | "upi";
   gateway: "creating" | "review" | "pending" | "captured" | "failed" | null;
   source: "qr" | "staff";
@@ -266,8 +267,12 @@ export function useCash(
               : receipt.cancelled
                 ? paid
                   ? ta
-                    ? "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
-                    : "Cancelled · check cash return at counter"
+                    ? receipt.returned >= receipt.total
+                      ? "ரத்து செய்யப்பட்டது · பணம் திருப்பப்பட்டது"
+                      : "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
+                    : receipt.returned >= receipt.total
+                      ? "Cancelled · cash returned"
+                      : "Cancelled · check cash return at counter"
                   : ta
                     ? "ரத்து செய்யப்பட்டது · செலுத்த வேண்டாம்"
                     : "Cancelled · no payment due"
@@ -311,6 +316,11 @@ export function useCash(
             </div>
           )}
           <b>{receipt.reference}</b> · {rupees(receipt.total)}
+          {!!receipt.returned && (
+            <p>
+              {ta ? "திருப்பிய தொகை" : "Refunded"} · {rupees(receipt.returned)}
+            </p>
+          )}
           {receipt.parcel && (
             <div>
               {ta ? "பார்சல் கட்டணம்" : "Parcel fee"} +{rupees(receipt.fee)}

@@ -195,7 +195,9 @@ export function Counter({
                     : "Test UPI · " + order.gateway + " · do not collect cash"
                 : order.cancelled
                   ? order.status === "paid"
-                    ? "Cancelled · cash return needs review"
+                    ? order.returned >= order.total
+                      ? "Cancelled · cash returned"
+                      : "Cancelled · cash return needs review"
                     : "Cancelled · unpaid"
                   : order.status === "paid"
                     ? "Cash received"
@@ -209,6 +211,7 @@ export function Counter({
             {order.source === "staff" ? "Staff bill" : "QR order"} ·{" "}
             {order.method === "upi" ? "Test UPI" : "Cash"} · {order.reference}
           </p>
+          {!!order.returned && <p>Refunded · {rupees(order.returned)}</p>}
           {order.parcel && <p>Parcel fee +{rupees(order.fee)}</p>}
           {!!order.saving && <p>Shop discount −{rupees(order.saving)}</p>}
           {order.pickup && (

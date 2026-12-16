@@ -237,10 +237,8 @@ async def inspect_order(state, job):
         or not all(isinstance(p, dict) for p in items)
     ):
         raise HTTPException(503, "Invalid collection")
-    captured = [p for p in items if p.get("status") == "captured"]
+    captured = [p for p in items if p.get("status") in {"captured", "refunded"}]
     if not captured:
-        if any(p.get("status") == "refunded" for p in items):
-            return "review", None
         return (
             "failed"
             if items and all(p.get("status") == "failed" for p in items)
@@ -258,7 +256,15 @@ async def inspect_order(state, job):
         or type(p.get("amount")) is not int
         or p["amount"] != job["amount"]
         or p.get("captured") is not True
-        or p.get("amount_refunded") != 0
+    ):
+        return "review", None
+    if (
+        p.get("status") == "refunded" or p.get("amount_refunded") != 0
+    ) and not await state.gateway.fetchval(
+        "SELECT identity.already_booked($1,$2,$3)",
+        state.settings.razorpay_shop_id,
+        order,
+        p["id"],
     ):
         return "review", None
     return "captured", p["id"]

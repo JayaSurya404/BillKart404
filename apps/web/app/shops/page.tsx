@@ -301,6 +301,15 @@ export default function Shops() {
                     </Link>
                   </section>
                 ))}
+              {list
+                .filter((x) => x.role === "accountant" || x.id === current?.id)
+                .map((x) => (
+                  <section key={"finance" + x.id}>
+                    <Link className="btn small" href={"/finance?shop=" + x.id}>
+                      Finance · {x.name}
+                    </Link>
+                  </section>
+                ))}
               {current && (
                 <Counter
                   key={current.id}
