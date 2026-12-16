@@ -175,6 +175,11 @@ try {
     "1",
   );
   await page.getByText("Sold out", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: /Razorpay/ }).count(), 0);
+  assert.equal(
+    await page.locator('script[src*="checkout.razorpay.com"]').count(),
+    0,
+  );
   await click("Remove pickup nickname");
   await page
     .getByRole("button", { name: "Remove pickup nickname" })

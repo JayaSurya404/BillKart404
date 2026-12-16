@@ -9,6 +9,7 @@ import "./guest.css";
 import { useCart, type Dish } from "./cart";
 import "./cart.css";
 type Menu = {
+  upi: boolean;
   counter: string | null;
   shop: string;
   language: string;
@@ -121,13 +122,14 @@ export function GuestMenu({
     };
   }, [code, tick]);
   const items = menu?.items ?? [];
-  const cart = useCart(code, items, ta, desk?.shop);
+  const cart = useCart(code, items, ta, desk?.shop, menu?.upi);
   if (desk && cart.bill)
     return (
       <main className="workspace deskBill">
         <Counter
           key={cart.bill.reference}
           initial={cart.bill}
+          upiCode={menu?.upi ? code : undefined}
           shop={desk.shop}
           role={desk.role}
           name={desk.name}

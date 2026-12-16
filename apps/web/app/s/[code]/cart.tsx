@@ -84,6 +84,7 @@ export function useCart(
   items: Dish[],
   ta: boolean,
   staff?: string,
+  upi = false,
 ) {
   const key =
     "billkart:cart:v1:" + (staff ? "staff:" + staff + ":" : "") + code;
@@ -124,7 +125,7 @@ export function useCart(
     }
     window.scrollTo(0, 0);
   }, [key]);
-  const cash = useCash(code, ta, clearCart, staff);
+  const cash = useCash(code, ta, clearCart, staff, upi);
   const busy = checking || cash.pending;
   const ids = Object.keys(counts);
   const rows = ids.map((id) => ({
@@ -519,13 +520,17 @@ export function useCart(
                   )
                 }
               >
-                {staff
+                {upi
                   ? ta
-                    ? "பில் உருவாக்கு"
-                    : "Create unpaid cash bill"
-                  : ta
-                    ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
-                    : "Place order · Pay cash at counter"}
+                    ? "ஆர்டர் செய்யவும் · ரொக்கம் அல்லது சோதனை UPI"
+                    : "Place order · Cash or test UPI"
+                  : staff
+                    ? ta
+                      ? "பில் உருவாக்கு"
+                      : "Create unpaid cash bill"
+                    : ta
+                      ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
+                      : "Place order · Pay cash at counter"}
               </button>
             ) : (
               <button

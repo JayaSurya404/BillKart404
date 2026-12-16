@@ -15,6 +15,13 @@ if (!env.SHOP_KEY)
     ".env",
     "\nSHOP_KEY=" + randomBytes(32).toString("hex") + "\n",
   );
+let gateway = env.GATEWAY_PASSWORD;
+if (!gateway) {
+  gateway = randomBytes(32).toString("hex");
+  appendFileSync(".env", "\nGATEWAY_PASSWORD=" + gateway + "\n");
+}
+if (!/^[0-9a-f]{64}$/.test(gateway))
+  throw Error("Invalid gateway role configuration");
 const sql = [
   "001_identity",
   "002_shops",
@@ -31,6 +38,7 @@ const sql = [
   "013_counter_qr",
   "014_guest_checkout",
   "015_lifecycle",
+  "016_gateway",
 ]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");
@@ -49,7 +57,13 @@ const result = spawnSync(
     "billkart",
   ],
   {
-    input: "\\set runtime_password " + password + "\n" + sql,
+    input:
+      "\\set runtime_password " +
+      password +
+      "\n\\set gateway_password " +
+      gateway +
+      "\n" +
+      sql,
     stdio: ["pipe", "inherit", "inherit"],
   },
 );

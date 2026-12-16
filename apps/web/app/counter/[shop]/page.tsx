@@ -45,7 +45,7 @@ export default function Page({
   return (
     <>
       <nav className="deskBar">
-        <Link href="/shops">← Shops</Link> · Counter billing · Cash
+        <Link href="/shops">← Shops</Link> · Counter billing
       </nav>
       {desk?.shop === shop ? (
         <GuestMenu key={shop + desk.code} code={desk.code} desk={desk} />

@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -491,6 +493,65 @@ async def lifecycle():
         assert next_bill["source"] == "staff"
         pay.reference = next_bill["reference"]
         assert (await counter(shop.id, pay, ctx))["token"] == 2
+        # Database handoff only. No provider replies or payment success fixtures.
+        await stock(shop.id, Stock(id=item.id, units=2, revision=4), ctx)
+        ticket.attempt = uuid4()
+        pending = await submit_cash(db, code, ticket, "same-browser")
+        ref = pending["reference"]
+        claim = "SELECT identity.begin_upi($1,$2,$3,$4,$5)"
+        proof = hashlib.sha256((str(code) + "same-browser").encode()).digest()
+        assert not await db.fetchval(claim, uuid4(), ref, code, ticket.attempt, proof)
+        assert not await db.fetchval(
+            claim, shop.id, ref, code, ticket.attempt, b"wrong"
+        )
+        assert not await db.fetchval(claim, shop.id, ref, None, None, None)
+        first = json.loads(
+            await db.fetchval(claim, shop.id, ref, code, ticket.attempt, proof)
+        )
+        second = json.loads(
+            await db.fetchval(claim, shop.id, ref, code, ticket.attempt, proof)
+        )
+        assert (
+            first["create"]
+            and not second["create"]
+            and first["receipt"] == second["receipt"]
+        )
+        assert first["amount"] == 2550
+        status = await submit_cash(
+            db, code, Submission(attempt=ticket.attempt), "same-browser"
+        )
+        assert (
+            status["method"] == "upi"
+            and status["token"] is None
+            and status["status"] == "unpaid"
+        )
+        assert status == await counter(shop.id, Counter(reference=ref), ctx)
+        with pytest.raises(HTTPException):
+            await counter(shop.id, Counter(reference=ref, tender=3000), ctx)
+        with pytest.raises(HTTPException):
+            await cancel(
+                shop.id,
+                Cancellation(reference=ref, stage="pending", reason="customer"),
+                ctx,
+            )
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.execute(
+                    "SELECT identity.finish_upi($1,$2,NULL,NULL,0,'review')",
+                    shop.id,
+                    uuid4(),
+                )
+        ticket.attempt = uuid4()
+        staff_bill = await assisted(shop.id, body, ctx)
+        await switch(cashier_id)
+        assert not await db.fetchval(
+            claim, shop.id, staff_bill["reference"], None, None, None
+        )
+        await switch(actor)
+        assert await db.fetchval(
+            claim, shop.id, staff_bill["reference"], None, None, None
+        )
+        assert len((await board(db, shop.id))["orders"]) == 1
     finally:
         await tx.rollback()
         await db.close()

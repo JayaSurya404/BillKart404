@@ -1,10 +1,13 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from uuid import UUID
 
 import asyncpg
 import httpx2
 from fastapi import FastAPI, Response
+from gateway import enabled, reconcile
+from gateway import router as gateway_router
 from identity import router
 from kitchen import router as kitchen_router
 from kitchen import run_live
@@ -18,7 +21,14 @@ from shops import router as shop_router
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=(".env", "apps/api/.env"), extra="ignore"
+    )
+    gateway_password: SecretStr
+    razorpay_shop_id: UUID | None = None
+    razorpay_key_id: str = ""
+    razorpay_key_secret: SecretStr = SecretStr("")
+    razorpay_webhook_secret: SecretStr = SecretStr("")
     postgres_password: SecretStr = Field(min_length=24)
     redis_password: SecretStr = Field(min_length=24)
     identity_password: SecretStr = Field(min_length=32)
@@ -59,6 +69,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             timeout=3,
             command_timeout=3,
         ) as identity,
+        asyncpg.create_pool(
+            host="127.0.0.1",
+            port=settings.postgres_port,
+            database="billkart",
+            user="bk_gateway",
+            password=settings.gateway_password.get_secret_value(),
+            min_size=0,
+            max_size=3,
+            timeout=3,
+            command_timeout=3,
+        ) as gateway,
         httpx2.AsyncClient(timeout=6, follow_redirects=False) as http,
         Redis(
             host="127.0.0.1",
@@ -74,16 +95,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.http = http
         app.state.settings = settings
         app.state.cache = cache
-        worker = asyncio.create_task(run_live(app.state))
+        app.state.gateway = gateway
+        workers = [asyncio.create_task(run_live(app.state))]
+        if enabled(settings):
+            workers.append(asyncio.create_task(reconcile(app.state)))
         try:
             yield
         finally:
-            worker.cancel()
-            await asyncio.gather(worker, return_exceptions=True)
+            for worker in workers:
+                worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
 
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
+app.include_router(gateway_router)
 app.include_router(shop_router)
 app.include_router(menu_router)
 app.include_router(photo_router)

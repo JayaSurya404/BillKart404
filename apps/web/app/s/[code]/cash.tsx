@@ -1,5 +1,8 @@
 import { useCallback, useState, useEffect } from "react";
+import { Upi } from "./upi";
 export type Receipt = {
+  method: "cash" | "upi";
+  gateway: "creating" | "review" | "pending" | "captured" | "failed" | null;
   source: "qr" | "staff";
   day: string | null;
   cancelled: string | null;
@@ -49,6 +52,7 @@ export function useCash(
   ta: boolean,
   clear: () => void,
   staff?: string,
+  upi = false,
 ) {
   const key =
     "billkart:cash:v1:" + (staff ? "staff:" + staff + ":" : "") + code;
@@ -238,25 +242,46 @@ export function useCash(
       {receipt && (
         <>
           <h2>
-            {receipt.cancelled
-              ? paid
-                ? ta
-                  ? "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
-                  : "Cancelled · check cash return at counter"
-                : ta
-                  ? "ரத்து செய்யப்பட்டது · செலுத்த வேண்டாம்"
-                  : "Cancelled · no payment due"
-              : paid
-                ? ta
-                  ? "பணம் பெறப்பட்டது"
-                  : "Cash received"
-                : expired
+            {receipt.method === "upi"
+              ? (ta ? "UPI சோதனை · " : "Test UPI · ") +
+                (paid
                   ? ta
-                    ? "காலாவதியானது"
-                    : "Expired · unpaid"
+                    ? "சரிபார்க்கப்பட்டது"
+                    : "Verified"
+                  : receipt.gateway === "review"
+                    ? ta
+                      ? "கவுண்டரை அணுகவும்"
+                      : "Requires review"
+                    : expired
+                      ? ta
+                        ? "காலாவதியானது"
+                        : "Expired"
+                      : receipt.gateway === "failed"
+                        ? ta
+                          ? "தோல்வி"
+                          : "Failed"
+                        : ta
+                          ? "சரிபார்க்கப்படுகிறது"
+                          : "Awaiting verification")
+              : receipt.cancelled
+                ? paid
+                  ? ta
+                    ? "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
+                    : "Cancelled · check cash return at counter"
                   : ta
-                    ? "பணம் செலுத்தவில்லை"
-                    : "Unpaid · pay at counter"}
+                    ? "ரத்து செய்யப்பட்டது · செலுத்த வேண்டாம்"
+                    : "Cancelled · no payment due"
+                : paid
+                  ? ta
+                    ? "பணம் பெறப்பட்டது"
+                    : "Cash received"
+                  : expired
+                    ? ta
+                      ? "காலாவதியானது"
+                      : "Expired · unpaid"
+                    : ta
+                      ? "பணம் செலுத்தவில்லை"
+                      : "Unpaid · pay at counter"}
           </h2>
           {paid && receipt.token && (
             <div className="paidToken">
@@ -309,7 +334,27 @@ export function useCash(
               {x.quantity} × {ta && x.tamil ? x.tamil : x.name}
             </div>
           ))}
-          {paid ? (
+          {upi &&
+            receipt.status === "unpaid" &&
+            receipt.total >= 100 &&
+            receipt.gateway !== "review" && (
+              <Upi
+                code={code}
+                attempt={ticket.attempt}
+                reference={receipt.reference}
+                ta={ta}
+                refresh={() => void send()}
+              />
+            )}
+          {receipt.method === "upi" ? (
+            <p>
+              {paid
+                ? receipt.day
+                : ta
+                  ? "ரொக்கமாகச் செலுத்த வேண்டாம்."
+                  : "Do not pay cash for this order."}
+            </p>
+          ) : paid ? (
             <div>
               {ta ? "கொடுத்தது" : "Tender"} {rupees(receipt.tender!)} ·{" "}
               {ta ? "மீதி" : "Change"} {rupees(receipt.change!)}
@@ -330,7 +375,7 @@ export function useCash(
           )}
         </>
       )}
-      {!receipt && <b>{ta ? "ஆர்டர் நிலை" : "Cash order status"}</b>}
+      {!receipt && <b>{ta ? "ஆர்டர் நிலை" : "Order status"}</b>}
       {error && <div role="alert">{error}</div>}
       {finished ? (
         <button onClick={dismiss}>{ta ? "முடிந்தது" : "Done"}</button>

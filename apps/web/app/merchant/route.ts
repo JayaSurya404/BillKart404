@@ -16,6 +16,7 @@ async function handle(req: NextRequest) {
     "checkout",
     "counter",
     "assisted",
+    "upi",
     "stock",
     "cancel",
     "kitchen",

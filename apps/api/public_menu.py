@@ -514,6 +514,10 @@ async def serve(
                 )
             if cart:
                 return await quote(db, code, cart, datetime.now(UTC))
-            return await read_menu(db, cache, code)
+            from gateway import enabled
+
+            menu = await read_menu(db, cache, code)
+            cfg = request.app.state.settings
+            return {**menu, "upi": enabled(cfg) and scope == cfg.razorpay_shop_id}
     except (TimeoutError, RedisError, OSError):
         raise HTTPException(503, "Menu temporarily unavailable") from None

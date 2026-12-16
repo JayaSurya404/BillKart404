@@ -1,5 +1,6 @@
+import { Upi } from "../s/[code]/upi";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ReceiptText } from "lucide-react";
 import { rupees, type Receipt } from "../s/[code]/cash";
 
@@ -8,12 +9,14 @@ export function Counter({
   name,
   role = "owner",
   initial,
+  upiCode,
   next,
 }: {
   shop: string;
   name: string;
   role?: string;
   initial?: Receipt;
+  upiCode?: string;
   next?: () => void;
 }) {
   const [reference, setReference] = useState(initial?.reference ?? "");
@@ -22,6 +25,42 @@ export function Counter({
   const [amount, setAmount] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    if (
+      !order ||
+      busy ||
+      order.method !== "upi" ||
+      order.status !== "unpaid" ||
+      order.gateway === "review"
+    )
+      return;
+    const controller = new AbortController();
+    async function poll() {
+      try {
+        const result = await fetch(
+          "/merchant?action=counter&shop=" + encodeURIComponent(shop),
+          {
+            method: "POST",
+            cache: "no-store",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reference }),
+            signal: controller.signal,
+          },
+        );
+        if (!result.ok) throw Error();
+        const latest: Receipt = await result.json();
+        if (!controller.signal.aborted) setOrder(latest);
+      } catch {
+        if (!controller.signal.aborted)
+          setError("Refresh the order to check UPI status.");
+      }
+    }
+    const timer = window.setTimeout(poll, 6000);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [order, busy, shop, reference]);
   const [whole, fraction = ""] = amount.split(".");
   const tender = /^[0-9]{1,10}([.][0-9]{1,2})?$/.test(amount)
     ? Number(whole) * 100 + Number(fraction.padEnd(2, "0"))
@@ -106,7 +145,7 @@ export function Counter({
     <section className="cashDesk">
       <h2>
         <ReceiptText />
-        Cash counter
+        Payment counter
       </h2>
       <p>{name}</p>
       {!initial && (
@@ -148,21 +187,27 @@ export function Counter({
         <>
           <p role="status">
             <b>
-              {order.cancelled
+              {order.method === "upi"
                 ? order.status === "paid"
-                  ? "Cancelled · cash return needs review"
-                  : "Cancelled · unpaid"
-                : order.status === "paid"
-                  ? "Cash received"
+                  ? "Test UPI verified"
                   : order.status === "expired"
-                    ? "Expired · unpaid"
-                    : "Unpaid"}{" "}
+                    ? "Test UPI expired · check payment"
+                    : "Test UPI · " + order.gateway + " · do not collect cash"
+                : order.cancelled
+                  ? order.status === "paid"
+                    ? "Cancelled · cash return needs review"
+                    : "Cancelled · unpaid"
+                  : order.status === "paid"
+                    ? "Cash received"
+                    : order.status === "expired"
+                      ? "Expired · unpaid"
+                      : "Unpaid"}{" "}
               · {rupees(order.total)}
             </b>
           </p>
           <p>
-            {order.source === "staff" ? "Staff bill" : "QR order"} · Cash ·{" "}
-            {order.reference}
+            {order.source === "staff" ? "Staff bill" : "QR order"} ·{" "}
+            {order.method === "upi" ? "Test UPI" : "Cash"} · {order.reference}
           </p>
           {order.parcel && <p>Parcel fee +{rupees(order.fee)}</p>}
           {!!order.saving && <p>Shop discount −{rupees(order.saving)}</p>}
@@ -183,35 +228,52 @@ export function Counter({
                   Token #{order.token} · {order.day} · {order.stage} ·{" "}
                 </b>
               )}
-              Tender {rupees(order.tender!)} · Change {rupees(order.change!)}
+              {order.method === "cash" && (
+                <>
+                  Tender {rupees(order.tender!)} · Change{" "}
+                  {rupees(order.change!)}
+                </>
+              )}
             </p>
           )}
-          {(order.status === "unpaid" ||
-            (order.stage === "paid" && role !== "cashier")) && (
-            <details>
-              <summary>Cancel order</summary>
-              <label>
-                Reason
-                <select
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
+          {upiCode &&
+            order.total >= 100 &&
+            order.status === "unpaid" &&
+            order.gateway !== "review" && (
+              <Upi
+                code={upiCode}
+                reference={reference}
+                shop={shop}
+                refresh={() => void request()}
+              />
+            )}
+          {order.method === "cash" &&
+            (order.status === "unpaid" ||
+              (order.stage === "paid" && role !== "cashier")) && (
+              <details>
+                <summary>Cancel order</summary>
+                <label>
+                  Reason
+                  <select
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                  >
+                    <option value="">Select a reason</option>
+                    <option value="customer">Customer request</option>
+                    <option value="duplicate">Duplicate order</option>
+                    <option value="unavailable">Item unavailable</option>
+                    <option value="entry">Entry mistake</option>
+                  </select>
+                </label>
+                <button
+                  disabled={!reason || busy}
+                  onClick={() => request(false, true)}
                 >
-                  <option value="">Select a reason</option>
-                  <option value="customer">Customer request</option>
-                  <option value="duplicate">Duplicate order</option>
-                  <option value="unavailable">Item unavailable</option>
-                  <option value="entry">Entry mistake</option>
-                </select>
-              </label>
-              <button
-                disabled={!reason || busy}
-                onClick={() => request(false, true)}
-              >
-                Confirm cancellation
-              </button>
-            </details>
-          )}
-          {order.status === "unpaid" && (
+                  Confirm cancellation
+                </button>
+              </details>
+            )}
+          {order.method === "cash" && order.status === "unpaid" && (
             <>
               <p>
                 Expires{" "}
@@ -252,7 +314,9 @@ export function Counter({
               }
             }}
           >
-            Print cash bill
+            {order.method === "cash"
+              ? "Print cash bill"
+              : "Print UPI test receipt"}
           </button>
           {next && (
             <button disabled={busy} onClick={next}>

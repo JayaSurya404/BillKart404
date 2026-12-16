@@ -17,6 +17,7 @@ async function handle(
     cookie && /^[a-f0-9-]{36}$/.test(cookie) ? cookie : crypto.randomUUID();
   try {
     const post = req.method === "POST";
+    const action = req.nextUrl.searchParams.get("action");
     const image = req.nextUrl.searchParams.get("image");
     if (
       image !== null &&
@@ -31,7 +32,7 @@ async function handle(
       return new Response(null, { status: 403, headers });
     if (
       post &&
-      req.nextUrl.searchParams.get("action") === "cash" &&
+      ["cash", "upi", "confirm"].includes(action ?? "") &&
       session !== cookie
     )
       return new Response(null, { status: 403, headers });
@@ -41,16 +42,20 @@ async function handle(
     if (body && body.length > 20480)
       return new Response(null, { status: 413, headers });
     const result = await fetch(
-      api +
-        "/v1/public/menu/" +
-        code +
-        (image
-          ? "/photo/" + image
-          : post
-            ? req.nextUrl.searchParams.get("action") === "cash"
-              ? "/cash"
-              : "/quote"
-            : ""),
+      post && action === "confirm"
+        ? api + "/v1/gateway/confirm"
+        : api +
+            "/v1/public/menu/" +
+            code +
+            (image
+              ? "/photo/" + image
+              : post
+                ? action === "upi"
+                  ? "/upi"
+                  : action === "cash"
+                    ? "/cash"
+                    : "/quote"
+                : ""),
       {
         method: req.method,
         body,
