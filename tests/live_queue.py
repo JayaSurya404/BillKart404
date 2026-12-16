@@ -17,6 +17,10 @@ from kitchen import CHANNEL, Action, board
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
+    Stock,
+    stock,
+    Cancellation,
+    cancel,
     CashLine,
     Counter,
     CounterChange,
@@ -197,6 +201,71 @@ async def run():
                 == 255
             )
             print("One final offer across eight concurrent claims passed")
+            async with pool.acquire() as db, db.transaction():
+                await stock(
+                    shop.id, Stock(id=large.id, units=1, revision=0), await owner(db)
+                )
+
+            async def reserve(route):
+                async with pool.acquire() as db:
+                    try:
+                        return await submit_cash(
+                            db,
+                            route["code"],
+                            Submission(
+                                attempt=uuid4(),
+                                lines=[
+                                    CashLine(
+                                        id=large.id,
+                                        weight_grams=1000,
+                                        price=4200,
+                                        quantity=1,
+                                    )
+                                ],
+                            ),
+                        )
+                    except HTTPException as exc:
+                        assert exc.status_code == 409
+                        return None
+
+            reservations = await asyncio.gather(
+                *(reserve(routes[i % 2]) for i in range(8))
+            )
+            won = [r for r in reservations if r]
+            assert len(won) == 1
+            ref = won[0]["reference"]
+
+            async def race(receive):
+                async with pool.acquire() as db, db.transaction():
+                    ctx = await owner(db)
+                    try:
+                        if receive:
+                            return await counter(
+                                shop.id, Counter(reference=ref, tender=5000), ctx
+                            )
+                        return await cancel(
+                            shop.id,
+                            Cancellation(
+                                reference=ref, stage="pending", reason="entry"
+                            ),
+                            ctx,
+                        )
+                    except HTTPException as exc:
+                        assert exc.status_code == 409
+                        return None
+
+            receipt, void = await asyncio.gather(race(True), race(False))
+            assert bool(receipt) != bool(void)
+            async with pool.acquire() as db, db.transaction():
+                ctx = await owner(db)
+                current = await counter(shop.id, Counter(reference=ref), ctx)
+                assert current == (receipt or void)
+                assert await db.fetchval(
+                    "SELECT units FROM identity.stock WHERE shop_id=$1", shop.id
+                ) == (0 if receipt else 1)
+            print(
+                "Eight claims for one unit, payment versus cancellation and durable readback passed"
+            )
             print(
                 "16 unique sequential tokens, retries, Redis delivery and queue transitions passed"
             )

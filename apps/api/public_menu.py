@@ -138,13 +138,21 @@ async def read_menu(db, cache, code: UUID):
                 continue
             if len(rows.encode()) <= 262144:
                 await cache.set(key, rows, ex=120)
+        items = json.loads(rows)
+        unavailable = {
+            str(row[0])
+            for row in await db.fetch("SELECT identity.shortages($1,NULL)", code)
+        }
+        for item in items:
+            if item["id"] in unavailable:
+                item["available"] = False
         hours = json.loads(head["hours"])
         return {
             "shop": head["title"],
             "counter": hours["counter"],
             "status": shop_status(hours, datetime.now(UTC)),
             "language": hours["language"],
-            "items": json.loads(rows),
+            "items": items,
         }
     raise HTTPException(503, "Menu changing. Retry")
 
@@ -252,6 +260,12 @@ async def quote(db, code: UUID, cart: Cart, at: datetime):
         ) * line.quantity
     if status != "open":
         return {"status": status, "total_paise": None}
+    if await db.fetchval(
+        "SELECT identity.shortages($1,$2)",
+        code,
+        json.dumps(cart.model_dump(mode="json")["lines"]),
+    ):
+        return {"status": "unavailable", "total_paise": None}
     pricing = await db.fetchval(
         "SELECT identity.checkout_price($1,$2,$3,statement_timestamp())",
         code,
@@ -352,6 +366,87 @@ async def cash_order(
     code: UUID, order: Submission, request: Request, response: Response
 ):
     return await serve(code, request, response, None, order)
+
+
+class Stock(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    units: int | None = Field(strict=True, ge=0, le=999999)
+    revision: int = Field(strict=True, ge=0, le=2147483646)
+
+
+@router.post("/v1/shops/stock")
+async def stock(shop_id: UUID, body: Stock, ctx=shop_context):
+    await require_owner(ctx[0], shop_id)
+    rev = await ctx[0].fetchval(
+        "SELECT identity.set_stock($1,$2,$3,$4)",
+        shop_id,
+        body.id,
+        body.units,
+        body.revision,
+    )
+    if not rev:
+        raise HTTPException(409, "Reload stock and check active reservations")
+    return {"revision": rev, "units": body.units}
+
+
+class Cancellation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reference: str = Field(pattern="^[0-9A-F]{10}$")
+    stage: Literal["pending", "paid"]
+    reason: Literal["duplicate", "customer", "unavailable", "entry"]
+
+
+def lifecycle_result(data):
+    if not data:
+        raise HTTPException(404, "Order unavailable")
+    result = json.loads(data)
+    if result.get("conflict"):
+        raise HTTPException(409, "Refresh before trying again")
+    return result
+
+
+@router.post("/v1/shops/cancel")
+async def cancel(shop_id: UUID, body: Cancellation, ctx=shop_context):
+    return lifecycle_result(
+        await ctx[0].fetchval(
+            "SELECT identity.cancel_cash($1,$2,$3,$4)",
+            shop_id,
+            body.reference,
+            body.stage,
+            body.reason,
+        )
+    )
+
+
+class Assisted(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: UUID | None = None
+    order: Submission | None = None
+
+
+@router.post("/v1/shops/assisted")
+async def assisted(shop_id: UUID, body: Assisted, ctx=shop_context):
+    order = body.order
+    if order and (not body.code or order.pickup or order.forget):
+        raise HTTPException(422, "Choose a menu and omit personal information")
+    lines = (
+        order.model_dump(mode="json", exclude_defaults=True).get("lines")
+        if order
+        else None
+    )
+    return lifecycle_result(
+        await ctx[0].fetchval(
+            "SELECT identity.assisted($1,$2,$3,$4,$5,$6,$7)",
+            shop_id,
+            body.code,
+            order.attempt if order else None,
+            json.dumps(lines) if lines else None,
+            order.parcel if order else False,
+            order.fee if order else 0,
+            order.saving if order else 0,
+        )
+    )
 
 
 @router.post("/v1/shops/counter")

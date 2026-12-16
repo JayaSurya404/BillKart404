@@ -174,3 +174,52 @@
     justify-content: center;
   }
 }
+.deskBar,
+.workspace.deskBill {
+  display: block;
+  width: min(92%, 520px);
+  margin: 26px auto;
+}
+.cashDesk details {
+  margin: 18px 0;
+}
+.cashDesk summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cashDesk button {
+  margin: 8px 4px 4px 0;
+}
+.cashDesk .btn {
+  margin-bottom: 12px;
+}
+@media print {
+  body:has(.printing) * {
+    visibility: hidden;
+  }
+  body .cashDesk.printing,
+  body .cashDesk.printing * {
+    visibility: visible;
+  }
+  body .cashDesk.printing {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    border: 0;
+  }
+  .cashDesk.printing
+    :is(form, button, details, label, .privateName, p:has(a), svg, label + p) {
+    display: none;
+  }
+  body:has(.printing)
+    :is(
+      header,
+      nav,
+      .workspace > form,
+      .workspace section:not(.printing),
+      .workspace aside:not(:has(.printing))
+    ) {
+    display: none;
+  }
+}

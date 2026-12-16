@@ -64,6 +64,8 @@ try {
  VALUES('${shop}',gen_random_uuid(),'${category}','Mysore Pak','மைசூர் பாகு',12550,true,true,500);
  UPDATE identity.products SET image_id='${photo}',thumbnail=decode('${hex}','hex')
  WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
+ INSERT INTO identity.stock(shop_id,id,units)
+ SELECT shop_id,id,2 FROM identity.products WHERE shop_id='${shop}' AND name='Large';
  INSERT INTO identity.public_menus(shop_id,code,hours)
  SELECT '${shop}','${root}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
@@ -172,6 +174,7 @@ try {
     ),
     "1",
   );
+  await page.getByText("Sold out", { exact: true }).waitFor();
   await click("Remove pickup nickname");
   await page
     .getByRole("button", { name: "Remove pickup nickname" })
@@ -197,6 +200,14 @@ try {
   await click("Check order status");
   await page.getByText(/Expired · unpaid/).waitFor();
   await click("Done");
+  await page.reload();
+  await page
+    .getByRole("button", { name: "Customize Coffee · Large" })
+    .waitFor();
+  await page.goto("http://127.0.0.1:3000/counter/" + shop);
+  await page.getByText(/Check your staff access/).waitFor();
+  await page.goto("http://127.0.0.1:3000/s/" + code);
+  await picture.waitFor();
   fixture(`DELETE FROM identity.counter_links WHERE code='${code}'`);
   assert.equal(
     await page.evaluate(

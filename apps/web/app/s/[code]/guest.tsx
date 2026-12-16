@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Languages, Search, Store, Clock3, RefreshCw } from "lucide-react";
 import Image from "next/image";
+import { Counter } from "../../shops/counter";
 import { Brand } from "../../brand";
 import "./guest.css";
 
@@ -48,7 +49,13 @@ const labels = {
     loading: "மெனு ஏற்றப்படுகிறது…",
   },
 };
-export function GuestMenu({ code }: { code: string }) {
+export function GuestMenu({
+  code,
+  desk,
+}: {
+  code: string;
+  desk?: { shop: string; role: string; name: string };
+}) {
   const [menu, setMenu] = useState<Menu>();
   const [lang, language] = useState<"ta" | "en">();
   const [query, search] = useState("");
@@ -114,7 +121,23 @@ export function GuestMenu({ code }: { code: string }) {
     };
   }, [code, tick]);
   const items = menu?.items ?? [];
-  const cart = useCart(code, items, ta);
+  const cart = useCart(code, items, ta, desk?.shop);
+  if (desk && cart.bill)
+    return (
+      <main className="workspace deskBill">
+        <Counter
+          key={cart.bill.reference}
+          initial={cart.bill}
+          shop={desk.shop}
+          role={desk.role}
+          name={desk.name}
+          next={() => {
+            cart.next();
+            refresh((v) => v + 1);
+          }}
+        />
+      </main>
+    );
   const cats = [...new Set(items.map((d) => d.category))];
   const visible = items.filter(
     (d) =>

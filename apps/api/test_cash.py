@@ -10,18 +10,24 @@ from kitchen import Action, board
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
+    Assisted,
+    Cancellation,
     Cart,
     CashLine,
     Counter,
     CounterChange,
     Rules,
     Sharing,
+    Stock,
     Submission,
+    assisted,
+    cancel,
     counter,
     manage_counter,
     quote,
     save_rules,
     share,
+    stock,
     submit_cash,
 )
 from pydantic import ValidationError
@@ -228,6 +234,8 @@ async def cash_flow():
             for x in created["items"]
         )
         assert not (await board(db, shop.id))["orders"]
+        assert await db.fetchval("""SELECT identity.token_day('2026-12-15 23:59:59+05:30','00:00')=date '2026-12-15'
+          AND identity.token_day('2026-12-16 00:00+05:30','00:00')=date '2026-12-16'""")
         assert await db.fetchval("""SELECT identity.token_day('2026-12-16 03:59+05:30','04:00')=date '2026-12-15'
           AND identity.token_day('2026-12-16 04:00+05:30','04:00')=date '2026-12-16'""")
         kitchen_staff = (db, "kitchen@example.com", key)
@@ -336,6 +344,12 @@ async def cash_flow():
         with pytest.raises(HTTPException):
             await board(db, shop.id, collected)
         await switch(actor)
+        with pytest.raises(HTTPException):
+            await cancel(
+                shop.id,
+                Cancellation(reference=lookup.reference, stage="paid", reason="entry"),
+                ctx,
+            )
         assert not (await board(db, shop.id, collected))["orders"]
         assert (await counter(shop.id, Counter(reference=lookup.reference), ctx))[
             "stage"
@@ -349,6 +363,152 @@ async def cash_flow():
     finally:
         await tx.rollback()
         await db.close()
+
+
+async def lifecycle():
+    settings = Settings()  # pyright: ignore[reportCallIssue] - environment
+    db = await asyncpg.connect(
+        host="127.0.0.1",
+        port=settings.postgres_port,
+        user="bk_identity",
+        database="billkart",
+        password=settings.identity_password.get_secret_value(),
+    )
+    tx = db.transaction()
+    await tx.start()
+    try:
+
+        async def switch(uid):
+            await db.execute("SELECT set_config('billkart.user_id',$1,true)", str(uid))
+
+        actor = uuid4()
+        await switch(actor)
+        key = AESGCM(bytes.fromhex(settings.shop_key.get_secret_value()))
+        ctx = (db, "owner@example.com", key)
+        shop = profile()
+        instant = datetime.now(UTC)
+        now = instant + timedelta(minutes=330)
+        shop.days = set(range(7))
+        shop.opens = (now - timedelta(hours=1)).strftime("%H:%M")
+        shop.closes = (now + timedelta(hours=1)).strftime("%H:%M")
+        await save(shop, ctx)
+        cat = Category(
+            kind="category", id=uuid4(), name="Breakfast", revision=0, active=True
+        )
+        await save_menu(shop.id, cat, ctx)
+        item = dish(cat.id)
+        await save_menu(shop.id, item, ctx)
+        code = (await share(shop.id, Sharing(enabled=True), ctx))["code"]
+        assert code
+        count = Stock(id=item.id, units=1, revision=0)
+        assert (await stock(shop.id, count, ctx))["revision"] == 1
+        with pytest.raises(HTTPException):
+            await stock(shop.id, count, ctx)
+        staff = (db, "cashier@example.com", key)
+        token = Join(
+            **await invite(Invite(id=shop.id, email=staff[1], role="cashier"), ctx)
+        )
+        cashier_id = uuid4()
+        await switch(cashier_id)
+        with pytest.raises(HTTPException):
+            await assisted(shop.id, Assisted(), staff)
+        await join(token, staff)
+        assert (await assisted(shop.id, Assisted(), staff))["code"] == str(code)
+        with pytest.raises(HTTPException):
+            await stock(shop.id, count, staff)
+        line = CashLine(id=item.id, price=2550, quantity=1)
+        ticket = Submission(attempt=uuid4(), lines=[line])
+        body = Assisted(code=code, order=ticket)
+        with pytest.raises(HTTPException):
+            await assisted(uuid4(), body, staff)
+        bill = await assisted(shop.id, body, staff)
+        assert bill == await assisted(shop.id, body, staff)
+        assert (
+            bill["source"] == "staff"
+            and bill["method"] == "cash"
+            and bill["token"] is None
+        )
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, ticket)
+        cart = Cart(lines=[line])
+        assert (await quote(db, code, cart, instant))["status"] == "unavailable"
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, Submission(attempt=uuid4(), lines=[line]))
+        void = Cancellation(
+            reference=bill["reference"], stage="pending", reason="duplicate"
+        )
+        with pytest.raises(HTTPException):
+            await cancel(uuid4(), void, staff)
+        assert (await cancel(shop.id, void, staff))["status"] == "cancelled"
+        with pytest.raises(HTTPException):
+            await counter(
+                shop.id, Counter(reference=void.reference, tender=3000), staff
+            )
+        assert (await quote(db, code, cart, instant))["total_paise"] == 2550
+        ticket.attempt = uuid4()
+        qr = await submit_cash(db, code, ticket)
+        await switch(actor)
+        with pytest.raises(HTTPException):
+            await stock(shop.id, Stock(id=item.id, units=0, revision=1), ctx)
+        await switch(uuid4())
+        with pytest.raises(HTTPException):
+            await cancel(shop.id, void, staff)
+        await switch(actor)
+        pay = Counter(reference=qr["reference"], tender=3000)
+        paid = await counter(shop.id, pay, ctx)
+        assert paid["token"] == 1
+        assert (
+            await db.fetchval(
+                "SELECT units FROM identity.stock WHERE shop_id=$1", shop.id
+            )
+            == 0
+        )
+        void.reference = qr["reference"]
+        with pytest.raises(HTTPException):
+            await cancel(shop.id, void, ctx)
+        void.stage = "paid"
+        await switch(cashier_id)
+        with pytest.raises(HTTPException):
+            await cancel(shop.id, void, staff)
+        await switch(actor)
+        cancelled = await cancel(shop.id, void, ctx)
+        assert cancelled == await cancel(shop.id, void, ctx)
+        assert (
+            cancelled["stage"] == "cancelled"
+            and cancelled["token"] == 1
+            and cancelled["status"] == "paid"
+        )
+        assert (await submit_cash(db, code, ticket)) == cancelled
+        assert not (await board(db, shop.id))["orders"]
+        assert (
+            await db.fetchval(
+                "SELECT units FROM identity.stock WHERE shop_id=$1", shop.id
+            )
+            == 1
+        )
+        ticket.attempt = uuid4()
+        next_bill = await assisted(shop.id, body, ctx)
+        assert next_bill["source"] == "staff"
+        pay.reference = next_bill["reference"]
+        assert (await counter(shop.id, pay, ctx))["token"] == 2
+    finally:
+        await tx.rollback()
+        await db.close()
+
+
+def test_cash_does_not_accept_payment_overrides():
+    with pytest.raises(ValidationError):
+        Submission.model_validate(
+            {"attempt": uuid4(), "method": "upi", "status": "paid", "token": 1}
+        )
+    with pytest.raises(ValidationError):
+        Counter.model_validate(
+            {"reference": "ABC1234567", "method": "upi", "tender": 4500}
+        )
+
+
+def test_lifecycle():
+    asyncio.run(lifecycle())
 
 
 def test_cash_flow():

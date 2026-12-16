@@ -376,3 +376,26 @@
     width: 85mm;
   }
 }
+
+.stockEditor {
+  margin: 8px 0;
+  font-size: 14px;
+}
+.stockEditor summary {
+  cursor: pointer;
+  color: var(--green);
+  font-weight: 700;
+}
+.stockEditor form {
+  display: grid;
+  gap: 8px;
+  max-width: 240px;
+  margin: 10px 0;
+}
+.stockEditor input {
+  width: 100%;
+  display: block;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}

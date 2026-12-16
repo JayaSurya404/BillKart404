@@ -311,7 +311,7 @@ export default function Shops() {
               {list
                 .filter((x) => ["cashier", "manager"].includes(x.role))
                 .map((x) => (
-                  <Counter key={x.id} shop={x.id} name={x.name} />
+                  <Counter key={x.id} shop={x.id} name={x.name} role={x.role} />
                 ))}
             </aside>
             <form onSubmit={submit}>

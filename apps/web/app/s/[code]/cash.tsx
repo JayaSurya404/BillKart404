@@ -1,12 +1,15 @@
 import { useCallback, useState, useEffect } from "react";
 export type Receipt = {
+  source: "qr" | "staff";
+  day: string | null;
+  cancelled: string | null;
   parcel: boolean;
   fee: number;
   saving: number;
   has_pickup: boolean;
   pickup?: string;
   token: number | null;
-  stage: "pending" | "paid" | "preparing" | "ready" | "collected";
+  stage: "pending" | "paid" | "preparing" | "ready" | "collected" | "cancelled";
   reference: string;
   counter: string | null;
   total: number;
@@ -14,7 +17,7 @@ export type Receipt = {
   received: string | null;
   tender: number | null;
   change: number | null;
-  status: "unpaid" | "paid" | "expired";
+  status: "unpaid" | "paid" | "expired" | "cancelled";
   items: {
     name: string;
     tamil: string;
@@ -41,8 +44,17 @@ type Choices = {
 type Ticket = Choices & { attempt: string; lines?: Draft; recover?: boolean };
 export const rupees = (p: number) => "₹" + (p / 100).toFixed(2);
 
-export function useCash(code: string, ta: boolean, clear: () => void) {
-  const key = "billkart:cash:v1:" + code;
+export function useCash(
+  code: string,
+  ta: boolean,
+  clear: () => void,
+  staff?: string,
+) {
+  const key =
+    "billkart:cash:v1:" + (staff ? "staff:" + staff + ":" : "") + code;
+  const endpoint = staff
+    ? "/merchant?action=assisted&shop=" + encodeURIComponent(staff)
+    : "/public-menu/" + encodeURIComponent(code) + "?action=cash";
   const [ticket, setTicket] = useState<Ticket>();
   const [receipt, setReceipt] = useState<Receipt>();
   const [pending, setPending] = useState(false);
@@ -99,16 +111,17 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
     setPending(true);
     setError("");
     try {
-      const res = await fetch(
-        "/public-menu/" + encodeURIComponent(code) + "?action=cash",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...next, recover: undefined }),
-          cache: "no-store",
-          signal: AbortSignal.timeout(8000),
-        },
-      );
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          staff
+            ? { code, order: { ...next, recover: undefined } }
+            : { ...next, recover: undefined },
+        ),
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
       if (res.status === 409 || res.status === 422 || res.status === 404) {
         dismiss();
         setError(
@@ -144,7 +157,10 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
   const paid = receipt?.status === "paid";
   const expired = receipt?.status === "expired";
   const finished =
-    expired || (paid && (!receipt?.token || receipt.stage === "collected"));
+    !!receipt?.cancelled ||
+    (!!staff && !!receipt) ||
+    expired ||
+    (paid && (!receipt?.token || receipt.stage === "collected"));
   useEffect(() => {
     if (!ticket || ticket.lines || finished || pending) return;
     let active = true;
@@ -152,16 +168,17 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
     let timer: number;
     async function status() {
       try {
-        const response = await fetch(
-          "/public-menu/" + encodeURIComponent(code) + "?action=cash",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ attempt: ticket?.attempt }),
-            cache: "no-store",
-            signal: controller.signal,
-          },
-        );
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            staff
+              ? { code, order: { attempt: ticket?.attempt } }
+              : { attempt: ticket?.attempt },
+          ),
+          cache: "no-store",
+          signal: controller.signal,
+        });
         if (active && response.status === 404) {
           dismiss();
           setError(
@@ -204,23 +221,42 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [code, ticket, finished, ta, pending, clear, key, dismiss]);
+  }, [
+    code,
+    endpoint,
+    staff,
+    ticket,
+    finished,
+    ta,
+    pending,
+    clear,
+    key,
+    dismiss,
+  ]);
   const panel = ticket ? (
     <section className="cashTicket" aria-live="polite">
       {receipt && (
         <>
           <h2>
-            {paid
-              ? ta
-                ? "பணம் பெறப்பட்டது"
-                : "Cash received"
-              : expired
+            {receipt.cancelled
+              ? paid
                 ? ta
-                  ? "காலாவதியானது"
-                  : "Expired · unpaid"
+                  ? "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
+                  : "Cancelled · check cash return at counter"
                 : ta
-                  ? "பணம் செலுத்தவில்லை"
-                  : "Unpaid · pay at counter"}
+                  ? "ரத்து செய்யப்பட்டது · செலுத்த வேண்டாம்"
+                  : "Cancelled · no payment due"
+              : paid
+                ? ta
+                  ? "பணம் பெறப்பட்டது"
+                  : "Cash received"
+                : expired
+                  ? ta
+                    ? "காலாவதியானது"
+                    : "Expired · unpaid"
+                  : ta
+                    ? "பணம் செலுத்தவில்லை"
+                    : "Unpaid · pay at counter"}
           </h2>
           {paid && receipt.token && (
             <div className="paidToken">
@@ -232,6 +268,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
                     preparing: "தயாராகிறது",
                     ready: "தயார்",
                     collected: "வழங்கப்பட்டது",
+                    cancelled: "ரத்து செய்யப்பட்டது",
                   }[receipt.stage]
                 : {
                     pending: "Pending",
@@ -239,6 +276,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
                     preparing: "Preparing",
                     ready: "Ready for pickup",
                     collected: "Collected",
+                    cancelled: "Cancelled",
                   }[receipt.stage]}
             </div>
           )}
@@ -277,7 +315,8 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
               {ta ? "மீதி" : "Change"} {rupees(receipt.change!)}
             </div>
           ) : (
-            !expired && (
+            !expired &&
+            !receipt.cancelled && (
               <div>
                 {ta
                   ? "கவுண்டரில் காட்டவும். கடைசி நேரம்"
@@ -312,5 +351,5 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
   ) : error ? (
     <div role="alert">{error}</div>
   ) : null;
-  return { panel, pending, ticket, error, send };
+  return { panel, pending, ticket, error, send, receipt, dismiss };
 }

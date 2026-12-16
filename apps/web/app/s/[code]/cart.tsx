@@ -79,8 +79,14 @@ function line(key: string, quantity: number) {
   };
 }
 
-export function useCart(code: string, items: Dish[], ta: boolean) {
-  const key = "billkart:cart:v1:" + code;
+export function useCart(
+  code: string,
+  items: Dish[],
+  ta: boolean,
+  staff?: string,
+) {
+  const key =
+    "billkart:cart:v1:" + (staff ? "staff:" + staff + ":" : "") + code;
   const [counts, setCounts] = useState<Counts>({});
   useEffect(() => {
     queueMicrotask(() => setCounts(restore(key)));
@@ -118,7 +124,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
     }
     window.scrollTo(0, 0);
   }, [key]);
-  const cash = useCash(code, ta, clearCart);
+  const cash = useCash(code, ta, clearCart, staff);
   const busy = checking || cash.pending;
   const ids = Object.keys(counts);
   const rows = ids.map((id) => ({
@@ -421,21 +427,23 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
                     ? "கட்டணமும் சலுகையும் தொகையைச் சரிபார்க்கும்போது காட்டப்படும்."
                     : "Check total to see parcel fees and available discounts."}
                 </small>
-                <label>
-                  {ta
-                    ? "ஆர்டரைப் பெறப் பெயர் (விருப்பம்)"
-                    : "Pickup nickname (optional)"}
-                  <input
-                    type="text"
-                    maxLength={30}
-                    autoComplete="off"
-                    value={pickup}
-                    onChange={(e) => {
-                      setPickup(e.target.value);
-                      allow(false);
-                    }}
-                  />
-                </label>
+                {!staff && (
+                  <label>
+                    {ta
+                      ? "ஆர்டரைப் பெறப் பெயர் (விருப்பம்)"
+                      : "Pickup nickname (optional)"}
+                    <input
+                      type="text"
+                      maxLength={30}
+                      autoComplete="off"
+                      value={pickup}
+                      onChange={(e) => {
+                        setPickup(e.target.value);
+                        allow(false);
+                      }}
+                    />
+                  </label>
+                )}
                 {pickup.trim() && (
                   <label>
                     <input
@@ -511,9 +519,13 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
                   )
                 }
               >
-                {ta
-                  ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
-                  : "Place order · Pay cash at counter"}
+                {staff
+                  ? ta
+                    ? "பில் உருவாக்கு"
+                    : "Create unpaid cash bill"
+                  : ta
+                    ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
+                    : "Place order · Pay cash at counter"}
               </button>
             ) : (
               <button
@@ -529,5 +541,11 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
       ) : null}
     </>
   );
-  return { controls, panel, receipt: cash.panel };
+  return {
+    controls,
+    panel,
+    receipt: cash.panel,
+    bill: cash.receipt,
+    next: cash.dismiss,
+  };
 }

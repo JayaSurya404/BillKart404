@@ -15,6 +15,9 @@ async function handle(req: NextRequest) {
     "counter-qr",
     "checkout",
     "counter",
+    "assisted",
+    "stock",
+    "cancel",
     "kitchen",
     "socket",
   ].includes(action);
@@ -31,7 +34,7 @@ async function handle(req: NextRequest) {
     const session = (await auth?.auth.getSession())?.data.session;
     if (!session) return new Response(null, { status: 401, headers });
     const body = post ? await req.text() : undefined;
-    if (body && body.length > 4096)
+    if (body && body.length > (action === "assisted" ? 24576 : 4096))
       return new Response(null, { status: 413, headers });
     const result = await fetch(
       api +

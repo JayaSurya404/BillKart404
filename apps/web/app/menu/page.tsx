@@ -5,6 +5,7 @@ import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
 import { Brand } from "../brand";
 import { Schedule, describe, type WindowSlot } from "./schedule";
 import { PhotoEditor } from "./photo";
+import { Stock, type Inventory } from "./stock";
 import { CheckoutRules, type Rules } from "./checkout";
 import { ShopQR, type Change, type Desk } from "./qr";
 import "./menu.css";
@@ -32,6 +33,7 @@ type Modifier = Omit<
   product_id: string;
 };
 type Menu = {
+  stock: Record<string, Inventory>;
   checkout: Rules | null;
   counters: Desk[];
   modifiers: Modifier[];
@@ -623,6 +625,20 @@ export default function MenuPage() {
                             parent(p)?.active === false) && (
                             <small>Hidden from menu</small>
                           )}
+                          <Stock
+                            id={p.id}
+                            name={title(p)}
+                            initial={menu.stock[p.id]}
+                            onSaved={(value) =>
+                              setMenu(
+                                (current) =>
+                                  current && {
+                                    ...current,
+                                    stock: { ...current.stock, [p.id]: value },
+                                  },
+                              )
+                            }
+                          />
                           <div className="modifierTools">
                             <button
                               className="variant"

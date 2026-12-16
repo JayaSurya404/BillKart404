@@ -75,6 +75,8 @@ async def menu(shop_id: UUID, ctx=shop_context):
     # Read both lists in the same PostgreSQL snapshot.
     data = await db.fetchval(
         """SELECT json_build_object(
+        'stock', COALESCE((SELECT json_object_agg(id,json_build_object('units',units,'revision',revision))
+            FROM identity.stock WHERE shop_id=$1),'{}'),
         'checkout', (SELECT json_build_object('fee',fee,'percent',percent,'minimum',minimum,'cap',cap,'daily',daily,'revision',revision) FROM identity.checkout_rules WHERE shop_id=$1),
         'shop', (SELECT name FROM identity.shops WHERE id=$1),
         'code', (SELECT code FROM identity.public_menus WHERE shop_id=$1),
