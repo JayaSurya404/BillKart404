@@ -72,9 +72,10 @@ async def cash_flow():
         mini.name = "Mini"
         mini.tamil = "மினி"
         mini.price_paise = 1275
+        mini.weight_grams = 250
         await save_menu(shop.id, mini, ctx)
         line = CashLine(id=item.id, quantity=1, price=2550)
-        small = CashLine(id=mini.id, quantity=2, price=1275)
+        small = CashLine(id=mini.id, weight_grams=250, quantity=2, price=1275)
         order = Submission(attempt=uuid4(), lines=[line, small])
         cart = Cart(lines=[small])
         assert (await quote(db, code, cart, instant))["total_paise"] == 2550
@@ -90,7 +91,9 @@ async def cash_flow():
             revision=0,
         )
         await save_menu(shop.id, extra, ctx)
-        custom = CashLine(id=mini.id, quantity=2, price=1775, modifiers=[extra.id])
+        custom = CashLine(
+            id=mini.id, weight_grams=250, quantity=2, price=1775, modifiers=[extra.id]
+        )
         mixed = Cart(lines=[small, custom])
         assert (await quote(db, code, mixed, instant))["total_paise"] == 6100
 
@@ -99,6 +102,12 @@ async def cash_flow():
                 await submit_cash(db, code, Submission(attempt=uuid4(), lines=lines))
             assert failed.value.status_code == 409
 
+        for stale in (None, 500):
+            changed = CashLine(id=mini.id, quantity=2, price=1275, weight_grams=stale)
+            await rejected([changed])
+            assert (await quote(db, code, Cart(lines=[changed]), instant))[
+                "status"
+            ] == "unavailable"
         await rejected([custom, custom])
         wrong = CashLine(id=item.id, quantity=1, price=3050, modifiers=[extra.id])
         await rejected([wrong])
@@ -108,7 +117,7 @@ async def cash_flow():
         configured = Submission(attempt=uuid4(), lines=[small, custom])
         snapshot = await submit_cash(db, code, configured)
         assert snapshot["total"] == 6100
-        assert any(x["tamil"] == "இட்லி · மினி + நெய்" for x in snapshot["items"])
+        assert any(x["tamil"] == "இட்லி · மினி · 250 g + நெய்" for x in snapshot["items"])
         extra.revision = 1
         extra.price_paise = 600
         await save_menu(shop.id, extra, ctx)
@@ -128,7 +137,7 @@ async def cash_flow():
         assert created["total"] == 5100 and created["status"] == "unpaid"
         assert created["token"] is None
         assert any(
-            x["name"] == "Idli · Mini" and x["tamil"] == "இட்லி · மினி"
+            x["name"] == "Idli · Mini · 250 g" and x["tamil"] == "இட்லி · மினி · 250 g"
             for x in created["items"]
         )
         assert not (await board(db, shop.id))["orders"]
@@ -168,6 +177,13 @@ async def cash_flow():
         mini.revision = 2
         mini.available = True
         await save_menu(shop.id, mini, ctx)
+        mini.revision = 3
+        mini.weight_grams = 500
+        await save_menu(shop.id, mini, ctx)
+        await rejected([small])
+        assert (await quote(db, code, cart, instant))["status"] == "unavailable"
+        small.weight_grams = 500
+        assert (await quote(db, code, cart, instant))["total_paise"] == 2550
         item.revision = 3
         item.active = False
         await save_menu(shop.id, item, ctx)
@@ -199,7 +215,9 @@ async def cash_flow():
         await join(kitchen_invite, kitchen_staff)
         view = await board(db, shop.id)
         assert view["role"] == "kitchen" and len(view["orders"]) == 1
-        assert any(x["name"] == "Idli · Mini" for x in view["orders"][0]["items"])
+        assert any(
+            x["name"] == "Idli · Mini · 250 g" for x in view["orders"][0]["items"]
+        )
         assert set(view["orders"][0]) == {
             "reference",
             "token",

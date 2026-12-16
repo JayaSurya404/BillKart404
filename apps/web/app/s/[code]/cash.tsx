@@ -19,6 +19,7 @@ export type Receipt = {
 };
 type Draft = {
   modifiers: string[];
+  weight_grams: number | null;
   id: string;
   price: number;
   quantity: number;

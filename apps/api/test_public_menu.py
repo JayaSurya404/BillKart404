@@ -69,11 +69,12 @@ async def exercise():
                     "price": 2550,
                     "available": True,
                     "modifiers": [],
+                    "weight_grams": None,
                 }
             ],
         }
         assert await read_menu(db, cache, code) == expected
-        assert 0 < await cache.ttl(f"public:v3:rows:{code}:1") <= 120
+        assert 0 < await cache.ttl(f"public:v4:rows:{code}:1") <= 120
         cart = Cart(lines=[Line(id=item.id, quantity=3)])
         evening = datetime.fromisoformat("2026-12-13T21:00:00+05:30")
         assert (await quote(db, code, cart, evening))["status"] == "paused"
@@ -125,7 +126,10 @@ async def exercise():
         assert not (await read_menu(db, cache, code))["items"]
         item.active = True
         item.revision = 3
+        item.weight_grams = 1005
         await save_menu(a.id, item, ctx)
+        pack = (await read_menu(db, cache, code))["items"][0]
+        assert pack["weight_grams"] == 1005 and pack["name"] == "Idli · 1.005 kg"
         cat.active = False
         cat.revision = 1
         await save_menu(a.id, cat, ctx)

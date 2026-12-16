@@ -32,6 +32,12 @@ def test_invalid_price(bad):
         Product.model_validate({**dish(uuid4()).model_dump(), "price_paise": bad})
 
 
+@pytest.mark.parametrize("bad", [0, -1, 1.5, True, "250", 1000001])
+def test_invalid_pack_weight(bad):
+    with pytest.raises(ValidationError):
+        Product.model_validate({**dish(uuid4()).model_dump(), "weight_grams": bad})
+
+
 async def exercise_menu():
     settings = Settings()  # pyright: ignore[reportCallIssue] - environment
     db = await asyncpg.connect(
@@ -83,6 +89,7 @@ async def exercise_menu():
         variant = dish(cat.id)
         variant.parent_id = item.id
         variant.name = "Large"
+        variant.weight_grams = 1250
         await save_menu(shop.id, variant, ctx)
         duplicate = variant.model_copy(update={"id": uuid4(), "name": "large"})
         with pytest.raises(HTTPException) as conflict:
@@ -98,6 +105,9 @@ async def exercise_menu():
         item.category_id = moved.id
         await save_menu(shop.id, item, ctx)
         rows = (await menu(shop.id, ctx))["products"]
+        assert (
+            next(p for p in rows if p["id"] == str(variant.id))["weight_grams"] == 1250
+        )
         assert len(rows) == 2 and all(p["category_id"] == str(moved.id) for p in rows)
         staff = (db, "staff@example.com", key)
         token = Join(

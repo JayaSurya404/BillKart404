@@ -78,6 +78,7 @@ async def run():
             large.name = "Large"
             large.tamil = "பெரியது"
             large.price_paise = 4200
+            large.weight_grams = 1000
             await save_menu(shop.id, large, ctx)
             extra = Modifier(
                 kind="modifier",
@@ -102,6 +103,7 @@ async def run():
                         lines=[
                             CashLine(
                                 id=large.id,
+                                weight_grams=1000,
                                 quantity=1,
                                 price=large.price_paise + 500,
                                 modifiers=[extra.id],
@@ -112,7 +114,7 @@ async def run():
                     body = Counter(reference=ref, tender=5000)
                     receipt = await counter(shop.id, body, ctx)
                     assert receipt == await counter(shop.id, body, ctx)
-                    assert receipt["items"][0]["name"] == "Idli · Large + Ghee"
+                    assert receipt["items"][0]["name"] == "Idli · Large · 1 kg + Ghee"
                     assert receipt["change"] == 300
                     return receipt["token"]
 
@@ -129,7 +131,8 @@ async def run():
                 orders = (await board(db, shop.id))["orders"]
                 assert len(orders) == 16
                 assert all(
-                    o["items"][0]["name"] == "Idli · Large + Ghee" for o in orders
+                    o["items"][0]["name"] == "Idli · Large · 1 kg + Ghee"
+                    for o in orders
                 )
                 for stage in ["preparing", "ready", "collected"]:
                     await board(

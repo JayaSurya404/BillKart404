@@ -46,6 +46,8 @@ try {
  SELECT shop_id,gen_random_uuid(),id,'Extra milk','கூடுதல் பால்',500,true,true FROM identity.products WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
  INSERT INTO identity.modifiers(shop_id,id,product_id,name,tamil,price_paise,available,active)
  SELECT shop_id,gen_random_uuid(),id,'No sugar','சர்க்கரை வேண்டாம்',0,true,true FROM identity.products WHERE shop_id='${shop}' AND parent_id IS NOT NULL;
+ INSERT INTO identity.products(shop_id,id,category_id,name,tamil,price_paise,available,active,weight_grams)
+ VALUES('${shop}',gen_random_uuid(),'${category}','Mysore Pak','மைசூர் பாகு',12550,true,true,500);
  INSERT INTO identity.public_menus(shop_id,code,hours)
  SELECT '${shop}','${code}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
@@ -58,6 +60,18 @@ try {
   page.setDefaultTimeout(8000);
   const click = (name) => page.getByRole("button", { name }).click();
   await page.goto("http://127.0.0.1:3000/s/" + code);
+  await click("Add Mysore Pak · 500 g");
+  fixture(
+    `UPDATE identity.products SET weight_grams=250,revision=revision+1 WHERE shop_id='${shop}' AND name='Mysore Pak'`,
+  );
+  await page.reload();
+  await click(/Your cart.*Review/);
+  assert.ok(
+    await page.getByRole("button", { name: "Check total" }).isDisabled(),
+  );
+  await click("Remove");
+  await click("Add Mysore Pak · 250 g");
+  await click("Increase Mysore Pak · 250 g");
   await click(/^Add Coffee$/);
   await click("Customize Coffee · Large");
   await click(/Add to cart/);
@@ -66,8 +80,9 @@ try {
   await page.getByLabel(/No sugar/).check();
   await click(/Add to cart.*40/);
   await page.reload();
-  await page.getByRole("button", { name: /Your cart.*97.50/ }).waitFor();
+  await page.getByRole("button", { name: /Your cart.*348.50/ }).waitFor();
   await click(/Your cart/);
+  await page.getByText(/500 g total/).waitFor();
   await click("Check total");
   await click(/Place order/);
   await page.getByText(/Extra milk.*No sugar|No sugar.*Extra milk/).waitFor();
@@ -81,7 +96,7 @@ try {
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
     fixture(
-      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=9750 AND jsonb_array_length(items)=3 AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND total=34850 AND jsonb_array_length(items)=4 AND items @> '[{"weight_grams":250,"quantity":2}]' AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
     ),
     "1",
   );

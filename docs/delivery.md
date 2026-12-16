@@ -7,12 +7,12 @@ Read alongside [the original roadmap](master-plan.md). Branch numbers reflect ac
 | 0–1 foundations and brand | Local stack, CI, bilingual landing and draft policy pages | Final legal review before launch |
 | 2 identity | Supabase Google and email, admin MFA, membership policies | Phone sign-in depends on SMS setup |
 | 3 shops | Profile, hours, roles, invitations, registration preference | Staff revocation and provider verification remain open |
-| 4 catalogue and QR | Actual branches 04 and 05 cover bilingual listings, availability, revocable shop QR and printing plus [08a variants](phase-08a-variants.md) at 861e55c. [08b modifiers](phase-08b-modifiers.md) await owner verification | Weight units, images, scheduled menus, separate counter codes and physical phone checks |
+| 4 catalogue and QR | Actual branches 04 and 05 cover bilingual listings, availability, revocable shop QR and printing plus [08a variants](phase-08a-variants.md) at 861e55c. [08b modifiers](phase-08b-modifiers.md) at 5330868. [08c fixed pack weights](phase-08c-weight-units.md) await owner verification | Product images, scheduled menus, separate counter codes and physical phone checks |
 | 5 guest checkout | Branches 05–07 cover cart, quotation and cash submission. 08b adds optional per-serving customization | Parcel charges, optional identity, consent history, funded offers and recovery across interrupted checkout |
 | 6 lifecycle | Branches 07–08 cover QR cash, snapshots, expiry, paid tokens and active queue | Staff-created orders without phones, cancellation and stock reservation/release |
 | 7A–B gateway and finance | Branch 07 implemented cash only | Real Razorpay test checkout, signed webhooks, recovery, verified tokens, settlement, refunds, journal, payout and reconciliation. No gateway capture may be inferred from a manual receipt. |
 | 8 operations | See phase-08-kitchen.md | Physical two-device and recovery exercises, gateway event source once verified |
-| 9–19 | Follow the original roadmap | Pending |
+| 9–19 | Follow the original roadmap | Pending, including custom-weight billing in Phase 9 |
 
 ## Recovery order
 

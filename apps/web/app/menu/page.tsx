@@ -10,11 +10,12 @@ type Category = { id: string; revision: number; name: string; active: boolean };
 type Product = Category & {
   category_id: string;
   parent_id?: string | null;
+  weight_grams?: number | null;
   tamil: string;
   available: boolean;
   price_paise: number;
 };
-type Modifier = Omit<Product, "category_id" | "parent_id"> & {
+type Modifier = Omit<Product, "category_id" | "parent_id" | "weight_grams"> & {
   product_id: string;
 };
 type Menu = {
@@ -73,6 +74,8 @@ async function request(entry?: Entry | { enabled: boolean }) {
 
 export default function MenuPage() {
   const [menu, setMenu] = useState<Menu>();
+  const [unit, setUnit] = useState("each");
+  const [weight, setWeight] = useState("");
   const [edit, setEdit] = useState<Entry>();
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -111,6 +114,9 @@ export default function MenuPage() {
   function start(entry: Entry) {
     setError("");
     setNotice("");
+    const grams = "category_id" in entry ? entry.weight_grams : null;
+    setUnit(!grams ? "each" : grams >= 1000 ? "kg" : "g");
+    setWeight(grams ? String(grams >= 1000 ? grams / 1000 : grams) : "");
     setEdit(entry);
   }
   function fresh() {
@@ -194,10 +200,27 @@ export default function MenuPage() {
         price_paise > 99999999
       )
         return setError("Enter a price from ₹0.01 to ₹9,99,999.99.");
+      let weight_grams: number | null = null;
+      if (unit !== "each") {
+        if (
+          !(unit === "kg" ? /^\d{1,4}(\.\d{1,3})?$/ : /^\d{1,7}$/).test(weight)
+        )
+          return setError(
+            "Enter whole grams or kilograms with up to three decimal places.",
+          );
+        const [wholeGrams, part = ""] = weight.split(".");
+        weight_grams =
+          unit === "kg"
+            ? Number(wholeGrams) * 1000 + Number(part.padEnd(3, "0"))
+            : Number(weight);
+        if (weight_grams < 1 || weight_grams > 1000000)
+          return setError("Pack weight must be between 1 g and 1,000 kg.");
+      }
       void save({
         ...edit,
         name,
         active,
+        weight_grams,
         category_id: edit.parent_id ? edit.category_id : read("category"),
         tamil: read("tamil"),
         price_paise,
@@ -211,7 +234,13 @@ export default function MenuPage() {
   const parent = (p: Product) =>
     p.parent_id ? byId.get(p.parent_id) : undefined;
   const title = (p: Product) =>
-    p.parent_id ? parent(p)?.name + " · " + p.name : p.name;
+    (p.parent_id ? parent(p)?.name + " · " + p.name : p.name) +
+    (p.weight_grams
+      ? " · " +
+        (p.weight_grams >= 1000
+          ? p.weight_grams / 1000 + " kg"
+          : p.weight_grams + " g")
+      : "");
   const visible = products
     .filter(
       (p) =>
@@ -327,10 +356,50 @@ export default function MenuPage() {
                       </select>
                     </label>
                   )}
+                  {item && (
+                    <>
+                      <label>
+                        Sold by
+                        <select
+                          value={unit}
+                          onChange={(e) => {
+                            setUnit(e.target.value);
+                            setWeight("");
+                          }}
+                        >
+                          <option value="each">Each / serving</option>
+                          <option value="g">Fixed pack · grams (g)</option>
+                          <option value="kg">
+                            Fixed pack · kilograms (kg)
+                          </option>
+                        </select>
+                      </label>
+                      {unit !== "each" && (
+                        <label>
+                          Weight per pack ({unit})
+                          <input
+                            name="weight"
+                            inputMode={unit === "kg" ? "decimal" : "numeric"}
+                            required
+                            maxLength={8}
+                            value={weight}
+                            onChange={(e) => setWeight(e.target.value)}
+                            placeholder={unit === "kg" ? "1.25" : "250"}
+                          />
+                          <small>
+                            Enter whole grams or up to 3 decimals in kg.
+                            Customers order whole packs.
+                          </small>
+                        </label>
+                      )}
+                    </>
+                  )}
                   <label>
                     {modifier
                       ? "Extra price per serving (₹) · 0 for free"
-                      : "Price (₹)"}
+                      : unit === "each"
+                        ? "Price (₹)"
+                        : "Price per pack (₹)"}
                     <input
                       name="price"
                       inputMode="decimal"

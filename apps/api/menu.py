@@ -26,6 +26,7 @@ class Product(Record):
     kind: Literal["product"]
     category_id: UUID
     parent_id: UUID | None = None
+    weight_grams: int | None = Field(default=None, strict=True, ge=1, le=1000000)
     name: str = Field(min_length=1, max_length=80)
     tamil: str = Field(max_length=120)
     price_paise: int = Field(strict=True, ge=1, le=99999999)
@@ -64,7 +65,7 @@ async def menu(shop_id: UUID, ctx=shop_context):
           (SELECT id,product_id,name,tamil,price_paise,available,active,revision
            FROM identity.modifiers WHERE shop_id=$1) m),'[]'),
         'products', COALESCE((SELECT json_agg(p ORDER BY lower(p.name)) FROM
-          (SELECT id,category_id,parent_id,name,tamil,price_paise,available,active,revision
+          (SELECT id,category_id,parent_id,weight_grams,name,tamil,price_paise,available,active,revision
            FROM identity.products WHERE shop_id=$1) p),'[]'))""",
         shop_id,
     )
@@ -103,12 +104,15 @@ async def save_menu(
             entry.price_paise,
             entry.available,
             entry.parent_id,
+            entry.weight_grams,
         )
-        insert = """INSERT INTO identity.products(shop_id,id,name,active,category_id,tamil,price_paise,available,parent_id)
-                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)"""
-        update = """UPDATE identity.products SET name=$3,active=$4,category_id=$5,tamil=$6,
+        insert = """INSERT INTO identity.products(shop_id,id,name,active,category_id,tamil,price_paise,available,parent_id,weight_grams)
+                    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)"""
+        update = """UPDATE identity.products SET weight_grams=$10,name=$3,active=$4,category_id=$5,tamil=$6,
                     price_paise=$7,available=$8,revision=revision+1
-                    WHERE shop_id=$1 AND id=$2 AND parent_id IS NOT DISTINCT FROM $9 AND revision=$10"""
+                    WHERE shop_id=$1 AND id=$2 AND parent_id IS NOT DISTINCT FROM $9 AND revision=$11"""
+        if entry.revision and "weight_grams" not in entry.model_fields_set:
+            update += " AND weight_grams IS NULL"
     try:
         async with db.transaction():
             if entry.revision:

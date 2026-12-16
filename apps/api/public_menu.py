@@ -59,7 +59,7 @@ async def read_menu(db, cache, code: UUID):
         head = await db.fetchrow("SELECT * FROM identity.menu_head($1)", code)
         if not head:
             raise HTTPException(404, "Menu unavailable")
-        key = f"public:v3:rows:{code}:{head['version']}"
+        key = f"public:v4:rows:{code}:{head['version']}"
         rows = await cache.get(key)
         if rows is None:
             rows = await db.fetchval(
@@ -92,6 +92,7 @@ def shop_status(hours, at):
 class Line(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID
+    weight_grams: int | None = Field(default=None, strict=True, ge=1, le=1000000)
     modifiers: list[UUID] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
@@ -132,7 +133,7 @@ async def quote(db, code: UUID, cart: Cart, at: datetime):
     total = 0
     for line in cart.lines:
         product = products.get(str(line.id))
-        if not product:
+        if not product or product["weight_grams"] != line.weight_grams:
             return {"status": "unavailable", "total_paise": None}
         options = {m["id"]: m["price"] for m in product["modifiers"] if m["available"]}
         if any(str(mid) not in options for mid in line.modifiers):

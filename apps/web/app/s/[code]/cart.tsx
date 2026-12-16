@@ -10,6 +10,7 @@ type Option = {
   available: boolean;
 };
 export type Dish = {
+  weight_grams: number | null;
   modifiers: Option[];
   id: string;
   category: string;
@@ -28,7 +29,9 @@ function restore(key: string): Counts {
       Object.entries<number>(saved)
         .filter(
           ([id, n]) =>
-            /^[0-9a-f-]{36}(:[0-9a-f-]{36}){0,8}$/.test(id) &&
+            /^[0-9a-f-]{36}(#[1-9][0-9]{0,6})?(:[0-9a-f-]{36}){0,8}$/.test(
+              id,
+            ) &&
             Number.isInteger(n) &&
             n >= 1 &&
             n <= 99,
@@ -40,10 +43,15 @@ function restore(key: string): Counts {
   }
 }
 
+// A changed pack size must never silently replace a saved serving.
+function packKey(d: Dish) {
+  return d.weight_grams ? d.id + "#" + d.weight_grams : d.id;
+}
 function configured(items: Dish[], key: string) {
   const [id, ...ids] = key.split(":");
-  const base = items.find((d) => d.id === id);
-  if (!base || !ids.length) return base;
+  const base = items.find((d) => packKey(d) === id);
+  if (!base) return undefined;
+  if (!ids.length) return { ...base, id: key };
   const choices = ids.map((mid) => base.modifiers.find((m) => m.id === mid));
   if (choices.some((m) => !m)) return undefined;
   const selected = choices as Option[];
@@ -60,8 +68,14 @@ function configured(items: Dish[], key: string) {
   };
 }
 function line(key: string, quantity: number) {
-  const [id, ...modifiers] = key.split(":");
-  return { id, quantity, modifiers };
+  const [pack, ...modifiers] = key.split(":");
+  const [id, grams] = pack.split("#");
+  return {
+    id,
+    quantity,
+    modifiers,
+    weight_grams: grams ? Number(grams) : null,
+  };
 }
 
 export function useCart(code: string, items: Dish[], ta: boolean) {
@@ -80,7 +94,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
   const picker = useRef<HTMLDialogElement>(null);
   const [editing, choose] = useState("");
   const [picked, pick] = useState<string[]>([]);
-  const product = items.find((d) => d.id === editing);
+  const product = items.find((d) => packKey(d) === editing);
   const selection = [editing, ...picked].join(":");
   const preview = configured(items, selection);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -126,6 +140,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
     }
   }
   function controls(d: Dish, inCart = false) {
+    const rowKey = inCart ? d.id : packKey(d);
     if (!inCart && d.available && d.modifiers.length)
       return (
         <button
@@ -133,7 +148,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
           disabled={busy}
           aria-label={(ta ? "தேர்வு " : "Customize ") + name(d)}
           onClick={() => {
-            choose(d.id);
+            choose(rowKey);
             pick([]);
             picker.current?.showModal();
           }}
@@ -141,14 +156,14 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
           {ta ? "தேர்வு" : "Customize"} +
         </button>
       );
-    const n = counts[d.id] ?? 0;
+    const n = counts[rowKey] ?? 0;
     if (!n)
       return d.available ? (
         <button
           className="addDish"
           disabled={busy || ids.length >= 40}
           aria-label={(ta ? "சேர்க்க " : "Add ") + name(d)}
-          onClick={() => update(d.id, 1)}
+          onClick={() => update(rowKey, 1)}
         >
           {ta ? "சேர்க்க" : "Add"} +
         </button>
@@ -158,7 +173,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
         <button
           aria-label={(ta ? "குறைக்க " : "Decrease ") + name(d)}
           disabled={busy}
-          onClick={() => update(d.id, n - 1)}
+          onClick={() => update(rowKey, n - 1)}
         >
           −
         </button>
@@ -166,7 +181,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
         <button
           aria-label={(ta ? "அதிகரிக்க " : "Increase ") + name(d)}
           disabled={busy || n >= 99 || !d.available}
-          onClick={() => update(d.id, n + 1)}
+          onClick={() => update(rowKey, n + 1)}
         >
           +
         </button>
@@ -334,12 +349,22 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
                       ? name(dish)
                       : ta
                         ? "கிடைக்கவில்லை"
-                        : "Item no longer listed"}
+                        : "Item or pack changed. Remove and reselect."}
                   </b>
                   {dish?.available ? (
                     <div>
                       {money(dish.price)} × {quantity} ={" "}
                       {money(dish.price * quantity)}
+                      {dish.weight_grams && quantity > 1 && (
+                        <small>
+                          {" "}
+                          ·{" "}
+                          {dish.weight_grams * quantity >= 1000
+                            ? (dish.weight_grams * quantity) / 1000 + " kg"
+                            : dish.weight_grams * quantity + " g"}{" "}
+                          {ta ? "மொத்தம்" : "total"}
+                        </small>
+                      )}
                     </div>
                   ) : (
                     <div>{ta ? "கிடைக்கவில்லை" : "Unavailable"}</div>
