@@ -1,5 +1,10 @@
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 export type Receipt = {
+  parcel: boolean;
+  fee: number;
+  saving: number;
+  has_pickup: boolean;
+  pickup?: string;
   token: number | null;
   stage: "pending" | "paid" | "preparing" | "ready" | "collected";
   reference: string;
@@ -25,7 +30,15 @@ type Draft = {
   price: number;
   quantity: number;
 }[];
-type Ticket = { attempt: string; lines?: Draft };
+type Choices = {
+  parcel?: boolean;
+  fee?: number;
+  saving?: number;
+  pickup?: string;
+  consent?: string;
+  forget?: boolean;
+};
+type Ticket = Choices & { attempt: string; lines?: Draft; recover?: boolean };
 export const rupees = (p: number) => "₹" + (p / 100).toFixed(2);
 
 export function useCash(code: string, ta: boolean, clear: () => void) {
@@ -40,13 +53,18 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
       if (raw) {
         const data = JSON.parse(raw);
         if (typeof data?.attempt === "string")
-          queueMicrotask(() => setTicket(data));
+          queueMicrotask(() =>
+            setTicket({
+              attempt: data.attempt,
+              recover: !!(data.recover || data.lines),
+            }),
+          );
       }
     } catch {
       /* Storage is checked before submitting. */
     }
   }, [key]);
-  function dismiss() {
+  const dismiss = useCallback(() => {
     try {
       localStorage.removeItem(key);
     } catch {
@@ -55,14 +73,19 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
     setTicket(undefined);
     setReceipt(undefined);
     setError("");
-  }
-  async function send(lines?: Draft) {
+  }, [key]);
+  async function send(lines?: Draft, choices: Choices = {}) {
     if (pending) return;
-    const next = ticket ?? { attempt: crypto.randomUUID(), lines };
+    const next: Ticket = ticket
+      ? { ...ticket, ...choices }
+      : { attempt: crypto.randomUUID(), lines, ...choices };
     if (!next.lines && !ticket) return;
     if (!ticket) {
       try {
-        localStorage.setItem(key, JSON.stringify(next));
+        localStorage.setItem(
+          key,
+          JSON.stringify({ attempt: next.attempt, recover: true }),
+        );
       } catch {
         setError(
           ta
@@ -81,7 +104,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(next),
+          body: JSON.stringify({ ...next, recover: undefined }),
           cache: "no-store",
           signal: AbortSignal.timeout(8000),
         },
@@ -98,7 +121,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
       if (!res.ok) throw Error();
       const data: Receipt = await res.json();
       setReceipt(data);
-      if (next.lines) {
+      if (next.lines || next.recover) {
         clear();
         const saved = { attempt: next.attempt };
         setTicket(saved);
@@ -123,7 +146,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
   const finished =
     expired || (paid && (!receipt?.token || receipt.stage === "collected"));
   useEffect(() => {
-    if (!ticket || ticket.lines || finished) return;
+    if (!ticket || ticket.lines || finished || pending) return;
     let active = true;
     const controller = new AbortController();
     let timer: number;
@@ -134,14 +157,33 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(ticket),
+            body: JSON.stringify({ attempt: ticket?.attempt }),
             cache: "no-store",
             signal: controller.signal,
           },
         );
+        if (active && response.status === 404) {
+          dismiss();
+          setError(
+            ta
+              ? "ஆர்டர் கிடைக்கவில்லை. மீண்டும் ஆர்டர் செய்யும் முன் கவுண்டரில் சரிபார்க்கவும்."
+              : "Order not found in this browser session. Check with the counter before ordering again.",
+          );
+          return;
+        }
         if (!response.ok) throw Error();
         const latest: Receipt = await response.json();
         if (active) {
+          if (ticket?.recover) {
+            clear();
+            const saved = { attempt: ticket.attempt };
+            setTicket(saved);
+            try {
+              localStorage.setItem(key, JSON.stringify(saved));
+            } catch {
+              /* Status lookup remains safe to repeat. */
+            }
+          }
           setReceipt(latest);
           setError("");
         }
@@ -162,7 +204,7 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [code, ticket, finished, ta]);
+  }, [code, ticket, finished, ta, pending, clear, key, dismiss]);
   const panel = ticket ? (
     <section className="cashTicket" aria-live="polite">
       {receipt && (
@@ -206,6 +248,24 @@ export function useCash(code: string, ta: boolean, clear: () => void) {
             </div>
           )}
           <b>{receipt.reference}</b> · {rupees(receipt.total)}
+          {receipt.parcel && (
+            <div>
+              {ta ? "பார்சல் கட்டணம்" : "Parcel fee"} +{rupees(receipt.fee)}
+            </div>
+          )}
+          {!!receipt.saving && (
+            <div>
+              {ta ? "கடை தள்ளுபடி" : "Shop discount"} −{rupees(receipt.saving)}
+            </div>
+          )}
+          {receipt.has_pickup && (
+            <button
+              disabled={pending}
+              onClick={() => send(undefined, { forget: true })}
+            >
+              {ta ? "பெயரை நீக்கு" : "Remove pickup nickname"}
+            </button>
+          )}
           {receipt.items.map((x, i) => (
             <div key={i}>
               {x.quantity} × {ta && x.tamil ? x.tamil : x.name}

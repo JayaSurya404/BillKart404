@@ -13,6 +13,7 @@ async function handle(req: NextRequest) {
     "menu",
     "qr",
     "counter-qr",
+    "checkout",
     "counter",
     "kitchen",
     "socket",

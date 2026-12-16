@@ -5,6 +5,7 @@ import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
 import { Brand } from "../brand";
 import { Schedule, describe, type WindowSlot } from "./schedule";
 import { PhotoEditor } from "./photo";
+import { CheckoutRules, type Rules } from "./checkout";
 import { ShopQR, type Change, type Desk } from "./qr";
 import "./menu.css";
 
@@ -31,6 +32,7 @@ type Modifier = Omit<
   product_id: string;
 };
 type Menu = {
+  checkout: Rules | null;
   counters: Desk[];
   modifiers: Modifier[];
   shop: string;
@@ -536,6 +538,10 @@ export default function MenuPage() {
                   }}
                 />
               )}
+              <CheckoutRules
+                initial={menu.checkout}
+                onSaved={(checkout) => setMenu({ ...menu, checkout })}
+              />
               <ShopQR
                 counters={menu.counters}
                 manage={manage}

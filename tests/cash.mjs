@@ -68,6 +68,7 @@ try {
  SELECT '${shop}','${root}',jsonb_build_object('days',array[0,1,2,3,4,5,6],'paused',false,'language','Both',
  'opens',to_char(local_time-interval '1 hour','HH24:MI'),'closes',to_char(local_time+interval '1 hour','HH24:MI'))
  FROM (SELECT clock_timestamp() AT TIME ZONE 'Asia/Kolkata' AS local_time) t;
+ INSERT INTO identity.checkout_rules(shop_id,fee,percent,minimum,cap,daily) VALUES('${shop}',500,10,10000,2000,1);
  INSERT INTO identity.counter_links(shop_id,code,label) VALUES('${shop}','${code}','Parcel')`);
   created = true;
   const context = await browser.newContext({
@@ -136,8 +137,45 @@ try {
   await page.getByRole("button", { name: /Your cart.*348.50/ }).waitFor();
   await click(/Your cart/);
   await page.getByText(/500 g total/).waitFor();
+  await page.getByLabel("Pack as parcel").check();
+  await page.getByLabel("Pickup nickname").fill("TestGuest");
   await click("Check total");
+  await page.getByText("Verified total ₹333.50").waitFor();
+  assert.ok(
+    await page.getByRole("button", { name: /Place order/ }).isDisabled(),
+  );
+  await page.getByLabel(/I allow counter staff/).check();
+  await page.route(
+    "**/public-menu/*?action=cash",
+    async (route) => {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
   await click(/Place order/);
+  await page
+    .getByText(/Could not verify the order/)
+    .first()
+    .waitFor();
+  assert.ok(
+    await page.evaluate(
+      () => !JSON.stringify(localStorage).includes("TestGuest"),
+    ),
+  );
+  await page.reload();
+  await page.getByText(/Unpaid · pay at counter/).waitFor();
+  assert.equal(
+    fixture(
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND pickup IS NOT NULL AND consent_version='pickup-v1-en' AND request::text NOT LIKE '%TestGuest%'`,
+    ),
+    "1",
+  );
+  await click("Remove pickup nickname");
+  await page
+    .getByRole("button", { name: "Remove pickup nickname" })
+    .waitFor({ state: "hidden" });
   await page.getByText(/Extra milk.*No sugar|No sugar.*Extra milk/).waitFor();
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
@@ -149,7 +187,7 @@ try {
   await page.getByText(/Unpaid · pay at counter/).waitFor();
   assert.equal(
     fixture(
-      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND counter_label='Parcel' AND total=34850 AND jsonb_array_length(items)=4 AND items @> '[{"weight_grams":250,"quantity":2}]' AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
+      `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND counter_label='Parcel' AND total=33350 AND saving=2000 AND fee=500 AND parcel AND pickup IS NULL AND withdrawn_at IS NOT NULL AND jsonb_array_length(items)=4 AND items @> '[{"weight_grams":250,"quantity":2}]' AND items @> '[{"name":"Coffee · Large"}]' AND tender IS NULL`,
     ),
     "1",
   );

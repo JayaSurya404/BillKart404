@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useCallback, useState, useRef, useEffect } from "react";
 import { ShoppingBag, X } from "lucide-react";
 import { useCash } from "./cash";
 
@@ -86,11 +86,16 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
     queueMicrotask(() => setCounts(restore(key)));
   }, [key]);
   const [temporary, setTemporary] = useState(false);
+  const [parcel, setParcel] = useState(false);
+  const [pickup, setPickup] = useState("");
+  const [permission, allow] = useState(false);
   const [checking, setBusy] = useState(false);
   const [result, setResult] = useState<{
     items: Dish[];
     message: string;
     valid?: boolean;
+    fee?: number;
+    saving?: number;
   }>();
   const picker = useRef<HTMLDialogElement>(null);
   const [editing, choose] = useState("");
@@ -99,9 +104,12 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
   const selection = [editing, ...picked].join(":");
   const preview = configured(items, selection);
   const dialog = useRef<HTMLDialogElement>(null);
-  const cash = useCash(code, ta, () => {
+  const clearCart = useCallback(() => {
     dialog.current?.close();
     setCounts({});
+    setPickup("");
+    allow(false);
+    setParcel(false);
     setResult(undefined);
     try {
       localStorage.removeItem(key);
@@ -109,7 +117,8 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
       setTemporary(true);
     }
     window.scrollTo(0, 0);
-  });
+  }, [key]);
+  const cash = useCash(code, ta, clearCart);
   const busy = checking || cash.pending;
   const ids = Object.keys(counts);
   const rows = ids.map((id) => ({
@@ -198,6 +207,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          parcel,
           lines: rows.map(({ id, quantity }) => line(id, quantity)),
         }),
         cache: "no-store",
@@ -229,7 +239,7 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
             ? ta
               ? "கடை மூடப்பட்டுள்ளது."
               : "Shop closed. Check again during opening hours."
-            : data.status !== "open" || data.total_paise !== total
+            : data.status !== "open" || data.subtotal !== total
               ? ta
                 ? "மெனு மாறியுள்ளது. புதுப்பிக்கவும்."
                 : "Menu changed. Refresh and review the cart."
@@ -238,7 +248,9 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
       setResult({
         items,
         message,
-        valid: data.status === "open" && data.total_paise === total,
+        valid: data.status === "open" && data.subtotal === total,
+        fee: data.fee,
+        saving: data.saving,
       });
     } catch {
       setResult({ items, message: fail });
@@ -391,10 +403,74 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
               <p>{ta ? "அதிகபட்சம் 40 வகைகள்" : "Limit of 40 different items"}</p>
             )}
             {!invalid && (
+              <fieldset className="choices" disabled={busy || !!cash.ticket}>
+                <legend>{ta ? "ஆர்டர் விவரம்" : "Order details"}</legend>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={parcel}
+                    onChange={(e) => {
+                      setParcel(e.target.checked);
+                      setResult(undefined);
+                    }}
+                  />{" "}
+                  {ta ? "பார்சல் வேண்டும்" : "Pack as parcel"}
+                </label>
+                <small>
+                  {ta
+                    ? "கட்டணமும் சலுகையும் தொகையைச் சரிபார்க்கும்போது காட்டப்படும்."
+                    : "Check total to see parcel fees and available discounts."}
+                </small>
+                <label>
+                  {ta
+                    ? "ஆர்டரைப் பெறப் பெயர் (விருப்பம்)"
+                    : "Pickup nickname (optional)"}
+                  <input
+                    type="text"
+                    maxLength={30}
+                    autoComplete="off"
+                    value={pickup}
+                    onChange={(e) => {
+                      setPickup(e.target.value);
+                      allow(false);
+                    }}
+                  />
+                </label>
+                {pickup.trim() && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={permission}
+                      onChange={(e) => allow(e.target.checked)}
+                    />{" "}
+                    {ta
+                      ? "இந்த ஆர்டரை அடையாளம் காண கவுண்டர் ஊழியர்கள் இந்தப் பெயரைப் பயன்படுத்த அனுமதிக்கிறேன். ரசீதில் பெயரை நீக்கலாம்."
+                      : "I allow counter staff to use this nickname to identify my order. I can remove it on the receipt."}
+                  </label>
+                )}
+              </fieldset>
+            )}
+            {!invalid && (
               <div className="cartHead">
-                <b>{ta ? "மதிப்பீடு" : "Estimated total"}</b>
+                <b>{ta ? "மதிப்பீடு" : "Item subtotal"}</b>
                 <b>{money(total)}</b>
               </div>
+            )}
+            {result?.items === items && result.valid && (
+              <>
+                {parcel && (
+                  <p>
+                    {ta ? "பார்சல் கட்டணம்" : "Parcel fee"} +
+                    {money(result.fee ?? 0)}
+                  </p>
+                )}
+                {!!result.saving && (
+                  <p>
+                    {ta ? "கடை தள்ளுபடி" : "Shop discount"} −
+                    {money(result.saving)}
+                  </p>
+                )}
+              </>
             )}
             <div role="status">
               {result?.items === items ? result.message : ""}
@@ -414,13 +490,24 @@ export function useCart(code: string, items: Dish[], ta: boolean) {
             ) : result?.items === items && result.valid && !invalid ? (
               <button
                 className="checkCart"
-                disabled={busy}
+                disabled={busy || (!!pickup.trim() && !permission)}
                 onClick={() =>
                   cash.send(
                     rows.map(({ id, quantity, dish }) => ({
                       ...line(id, quantity),
                       price: dish!.price,
                     })),
+                    {
+                      parcel,
+                      fee: result.fee,
+                      saving: result.saving,
+                      pickup: pickup.trim() || undefined,
+                      consent: pickup.trim()
+                        ? ta
+                          ? "pickup-v1-ta"
+                          : "pickup-v1-en"
+                        : undefined,
+                    },
                   )
                 }
               >

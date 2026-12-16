@@ -109,6 +109,9 @@ export function Counter({ shop, name }: { shop: string; name: string }) {
               · {rupees(order.total)}
             </b>
           </p>
+          {order.parcel && <p>Parcel fee +{rupees(order.fee)}</p>}
+          {!!order.saving && <p>Shop discount −{rupees(order.saving)}</p>}
+          {order.pickup && <p>Pickup · {order.pickup}</p>}
           {order.counter && <p>Counter · {order.counter}</p>}
           {order.items.map((item, i) => (
             <p key={i}>

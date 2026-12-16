@@ -63,6 +63,41 @@
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
 }
+.choices {
+  margin: 16px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  min-width: 0;
+  padding: 12px;
+}
+.choices legend {
+  font-weight: 700;
+}
+.choices label {
+  display: block;
+  font-size: 15px;
+  line-height: 1.5;
+  margin: 8px 0;
+}
+.choices small {
+  display: block;
+  color: #486b61;
+}
+.choices input[type="text"] {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid #9bb8aa;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 16px;
+}
+.choices input[type="checkbox"] {
+  accent-color: var(--green);
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
 .cartSheet::backdrop {
   background: #092d29aa;
 }

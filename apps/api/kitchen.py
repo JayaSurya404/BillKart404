@@ -100,9 +100,20 @@ async def listen(state):
             await asyncio.sleep(4)
 
 
+async def purge_pickups(state):
+    while True:
+        try:
+            async with state.identity.acquire(timeout=3) as db:
+                await db.execute("SELECT identity.purge_pickups()")
+        except (TimeoutError, OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+            logger.warning("Pickup cleanup delayed")
+        await asyncio.sleep(60)
+
+
 async def run_live(state):
     state.listeners = defaultdict(set)
     async with asyncio.TaskGroup() as group:
+        group.create_task(purge_pickups(state))
         group.create_task(distribute(state))
         group.create_task(listen(state))
 

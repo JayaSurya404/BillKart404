@@ -29,6 +29,12 @@ async function handle(
         req.headers.get("content-type") !== "application/json")
     )
       return new Response(null, { status: 403, headers });
+    if (
+      post &&
+      req.nextUrl.searchParams.get("action") === "cash" &&
+      session !== cookie
+    )
+      return new Response(null, { status: 403, headers });
     if (post && Number(req.headers.get("content-length")) > 20480)
       return new Response(null, { status: 413, headers });
     const body = post ? await req.text() : undefined;
@@ -76,7 +82,7 @@ async function handle(
         path: "/public-menu",
         httpOnly: true,
         sameSite: "lax",
-        maxAge: 1800,
+        maxAge: 86400,
         secure: req.nextUrl.protocol === "https:",
       });
     return response;

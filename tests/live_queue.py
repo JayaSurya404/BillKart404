@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import asyncpg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException
 from redis.asyncio import Redis
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
@@ -20,6 +21,8 @@ from public_menu import (
     Counter,
     CounterChange,
     manage_counter,
+    Rules,
+    save_rules,
     Sharing,
     Submission,
     counter,
@@ -162,6 +165,38 @@ async def run():
                         Action(reference=orders[0]["reference"], stage=stage),
                     )
                 assert len((await board(db, shop.id))["orders"]) == 15
+            async with pool.acquire() as db, db.transaction():
+                await save_rules(
+                    shop.id,
+                    Rules(revision=0, fee=0, percent=10, minimum=0, cap=500, daily=1),
+                    await owner(db),
+                )
+
+            async def claim(route):
+                async with pool.acquire() as db:
+                    try:
+                        return (
+                            await submit_cash(
+                                db,
+                                route["code"],
+                                Submission(
+                                    attempt=uuid4(),
+                                    saving=255,
+                                    lines=[
+                                        CashLine(id=item.id, price=2550, quantity=1)
+                                    ],
+                                ),
+                            )
+                        )["saving"]
+                    except HTTPException as exc:
+                        assert exc.status_code == 409
+                        return 0
+
+            assert (
+                sum(await asyncio.gather(*(claim(routes[i % 2]) for i in range(8))))
+                == 255
+            )
+            print("One final offer across eight concurrent claims passed")
             print(
                 "16 unique sequential tokens, retries, Redis delivery and queue transitions passed"
             )

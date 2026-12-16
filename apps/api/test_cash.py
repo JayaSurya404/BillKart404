@@ -14,11 +14,13 @@ from public_menu import (
     CashLine,
     Counter,
     CounterChange,
+    Rules,
     Sharing,
     Submission,
     counter,
     manage_counter,
     quote,
+    save_rules,
     share,
     submit_cash,
 )
@@ -32,6 +34,17 @@ from test_shops import profile
 def test_invalid_tender(amount):
     with pytest.raises(ValidationError):
         Counter.model_validate({"reference": "0000000000", "tender": amount})
+
+
+def test_consent_required():
+    with pytest.raises(ValidationError):
+        Submission(
+            attempt=uuid4(),
+            pickup="Guest",
+            lines=[CashLine(id=uuid4(), price=100, quantity=1)],
+        )
+    with pytest.raises(ValidationError):
+        Rules(revision=0, fee=-1, percent=10, cap=500, minimum=1000, daily=2)
 
 
 async def cash_flow():
@@ -117,6 +130,46 @@ async def cash_flow():
         assert (await quote(db, code, Cart(lines=[wrong]), instant))[
             "status"
         ] == "unavailable"
+        rules = Rules(revision=0, fee=300, percent=10, minimum=5000, cap=500, daily=1)
+        await save_rules(shop.id, rules, ctx)
+        with pytest.raises(HTTPException):
+            await save_rules(shop.id, rules, ctx)
+        assert (await quote(db, code, cart, instant))["saving"] == 0
+        takeaway = Cart(lines=mixed.lines, parcel=True)
+        assert await quote(db, code, takeaway, instant) == {
+            "status": "open",
+            "subtotal": 6100,
+            "fee": 300,
+            "saving": 500,
+            "total_paise": 5900,
+        }
+        await rejected([small, custom])
+        basket = Submission(
+            attempt=uuid4(),
+            lines=[small, custom],
+            parcel=True,
+            fee=300,
+            saving=500,
+            pickup="Test pickup",
+            consent="pickup-v1-en",
+        )
+        signed = await submit_cash(db, code, basket, "browser-a", key)
+        assert (
+            signed["total"] == 5900 and signed["has_pickup"] and "pickup" not in signed
+        )
+        lookup_alias = Counter(reference=signed["reference"])
+        assert (await counter(shop.id, lookup_alias, ctx))["pickup"] == "Test pickup"
+        status = Submission(attempt=basket.attempt)
+        with pytest.raises(HTTPException):
+            await submit_cash(db, code, status, "browser-b")
+        assert await submit_cash(db, code, status, "browser-a") == signed
+        assert (await quote(db, code, takeaway, instant))["saving"] == 0
+        status.forget = True
+        assert not (await submit_cash(db, code, status, "browser-a"))["has_pickup"]
+        assert "pickup" not in await counter(shop.id, lookup_alias, ctx)
+        rules.revision = 1
+        rules.percent = 0
+        await save_rules(shop.id, rules, ctx)
         configured = Submission(attempt=uuid4(), lines=[small, custom])
         snapshot = await submit_cash(db, code, configured)
         assert snapshot["total"] == 6100
@@ -233,6 +286,9 @@ async def cash_flow():
         with pytest.raises(HTTPException):
             await counter(shop.id, lookup, staff)
         await join(token, staff)
+        with pytest.raises(HTTPException) as denied_rules:
+            await save_rules(shop.id, rules, staff)
+        assert denied_rules.value.status_code == 403
         lookup.tender = 5099
         with pytest.raises(HTTPException):
             await counter(shop.id, lookup, staff)
@@ -258,6 +314,7 @@ async def cash_flow():
         assert set(view["orders"][0]) == {
             "reference",
             "counter",
+            "parcel",
             "token",
             "day",
             "stage",

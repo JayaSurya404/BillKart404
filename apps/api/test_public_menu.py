@@ -149,6 +149,9 @@ async def exercise():
         assert await quote(db, code, cart, evening) == {
             "status": "open",
             "total_paise": 7650,
+            "subtotal": 7650,
+            "fee": 0,
+            "saving": 0,
         }
         assert (await quote(db, code, cart, evening.replace(hour=12)))[
             "status"

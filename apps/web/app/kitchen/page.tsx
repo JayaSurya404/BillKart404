@@ -18,6 +18,7 @@ const labels = {
 };
 type Ticket = {
   reference: string;
+  parcel: boolean;
   counter: string | null;
   token: number;
   stage: keyof typeof steps;
@@ -235,6 +236,7 @@ export default function Kitchen() {
                           IST
                         </time>
                       </div>
+                      {o.parcel && <strong>Parcel · பார்சல்</strong>}
                       {o.counter && <p>Counter · {o.counter}</p>}
                       {o.items.map((item, i) => (
                         <p key={i}>

@@ -1,10 +1,12 @@
 import hashlib
 import json
+import secrets
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 import asyncpg
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import APIRouter, HTTPException, Request, Response
 from menu import require_owner
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
@@ -173,7 +175,46 @@ class Line(BaseModel):
     quantity: int = Field(strict=True, ge=1, le=99)
 
 
+class Rules(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    revision: int = Field(ge=0, le=2147483646)
+    fee: int = Field(ge=0, le=999999)
+    percent: int = Field(ge=0, le=100)
+    minimum: int = Field(ge=0, le=99999999)
+    cap: int = Field(ge=0, le=99999999)
+    daily: int = Field(ge=0, le=100000)
+
+
+@router.post("/v1/shops/checkout")
+async def save_rules(shop_id: UUID, body: Rules, ctx=shop_context):
+    db = ctx[0]
+    await require_owner(db, shop_id)
+    if body.percent and not (body.cap and body.daily):
+        raise HTTPException(422, "Set offer limits")
+    await db.execute(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1,51))", str(shop_id)
+    )
+    args = (shop_id, body.fee, body.percent, body.minimum, body.cap, body.daily)
+    if body.revision:
+        rev = await db.fetchval(
+            """UPDATE identity.checkout_rules SET fee=$2,percent=$3,minimum=$4,cap=$5,daily=$6,revision=revision+1
+        WHERE shop_id=$1 AND revision=$7 RETURNING revision""",
+            *args,
+            body.revision,
+        )
+    else:
+        rev = await db.fetchval(
+            """INSERT INTO identity.checkout_rules(shop_id,fee,percent,minimum,cap,daily)
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING revision""",
+            *args,
+        )
+    if not rev:
+        raise HTTPException(409, "Reload checkout settings")
+    return {"revision": rev}
+
+
 class Cart(BaseModel):
+    parcel: StrictBool = False
     model_config = ConfigDict(extra="forbid")
     lines: list[Line] = Field(min_length=1, max_length=40)
 
@@ -211,9 +252,20 @@ async def quote(db, code: UUID, cart: Cart, at: datetime):
         ) * line.quantity
     if status != "open":
         return {"status": status, "total_paise": None}
+    pricing = await db.fetchval(
+        "SELECT identity.checkout_price($1,$2,$3,statement_timestamp())",
+        code,
+        total,
+        cart.parcel,
+    )
+    if not pricing:
+        raise HTTPException(404, "Menu unavailable")
+    terms = json.loads(pricing)
     return {
         "status": "open",
-        "total_paise": total,
+        "subtotal": total,
+        **terms,
+        "total_paise": total + terms["fee"] - terms["saving"],
     }
 
 
@@ -233,8 +285,26 @@ class CashLine(Line):
 
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    parcel: StrictBool = False
+    fee: int = Field(default=0, strict=True, ge=0, le=999999)
+    saving: int = Field(default=0, strict=True, ge=0, le=99999999)
+    pickup: str | None = Field(
+        default=None, min_length=1, max_length=30, pattern=r"^[^\x00-\x1f\x7f]+$"
+    )
+    consent: Literal["pickup-v1-en", "pickup-v1-ta"] | None = None
+    forget: StrictBool = False
     attempt: UUID
     lines: list[CashLine] | None = Field(default=None, min_length=1, max_length=40)
+
+    @model_validator(mode="after")
+    def purpose(self):
+        if (
+            (self.pickup is None) != (self.consent is None)
+            or (self.pickup is not None and (not self.pickup.strip() or not self.lines))
+            or (self.forget and self.lines)
+        ):
+            raise ValueError("Pickup permission required")
+        return self
 
 
 class Counter(BaseModel):
@@ -243,13 +313,34 @@ class Counter(BaseModel):
     tender: int | None = Field(default=None, strict=True, ge=1, le=999999999999)
 
 
-async def submit_cash(db, code: UUID, order: Submission):
+async def submit_cash(
+    db, code: UUID, order: Submission, session: str = "", cipher: AESGCM | None = None
+):
+    proof = hashlib.sha256((str(code) + session).encode()).digest()
+    sealed = None
+    if order.pickup:
+        scope = await db.fetchval("SELECT identity.menu_scope($1)", code)
+        if not scope or not cipher:
+            raise HTTPException(409, "Pickup unavailable")
+        nonce = secrets.token_bytes(12)
+        sealed = nonce + cipher.encrypt(
+            nonce,
+            order.pickup.strip().encode(),
+            b"pickup-v1" + scope.bytes + order.attempt.bytes,
+        )
     lines = order.model_dump(mode="json", exclude_defaults=True).get("lines")
     data = await db.fetchval(
-        "SELECT identity.cash_submit($1,$2,$3)",
+        "SELECT identity.checkout_submit($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
         code,
         order.attempt,
         json.dumps(lines) if lines else None,
+        order.parcel,
+        order.fee,
+        order.saving,
+        proof,
+        sealed,
+        order.consent,
+        order.forget,
     )
     if not data:
         raise HTTPException(409 if lines else 404, "Check the menu and retry")
@@ -271,6 +362,14 @@ async def counter(shop_id: UUID, body: Counter, ctx=shop_context):
     if not data:
         raise HTTPException(404, "Reference unavailable")
     result = json.loads(data)
+    if "private_pickup" in result:
+        blob = bytes.fromhex(result.pop("private_pickup"))
+        attempt = UUID(result.pop("aad"))
+        result["pickup"] = (
+            ctx[2]
+            .decrypt(blob[:12], blob[12:], b"pickup-v1" + shop_id.bytes + attempt.bytes)
+            .decode()
+        )
     if result.get("conflict"):
         raise HTTPException(409, "Check amount and reload order")
     return result
@@ -305,7 +404,19 @@ async def serve(
             await limit(cache, "quote-shop:" + str(scope), 600)
         async with request.app.state.identity.acquire(timeout=3) as db:
             if order:
-                return await submit_cash(db, code, order)
+                if len(session) != 36:
+                    raise HTTPException(403, "Browser session required")
+                return await submit_cash(
+                    db,
+                    code,
+                    order,
+                    session,
+                    AESGCM(
+                        bytes.fromhex(
+                            request.app.state.settings.shop_key.get_secret_value()
+                        )
+                    ),
+                )
             if cart:
                 return await quote(db, code, cart, datetime.now(UTC))
             return await read_menu(db, cache, code)
