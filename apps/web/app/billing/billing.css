@@ -1,0 +1,164 @@
+.billing {
+  padding-bottom: 80px;
+  max-width: 1120px;
+  overflow-wrap: anywhere;
+}
+.billing header,
+.billing .billRow,
+.billing .actions,
+.billing nav,
+.billing .pick {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.billing nav,
+.billing .actions {
+  justify-content: flex-start;
+  margin: 18px 0;
+}
+.billing fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  margin: 0;
+}
+.billing h1 {
+  font-size: clamp(28px, 4vw, 46px);
+  letter-spacing: -0.05em;
+  margin: 20px 0;
+}
+.billing h2 {
+  font-size: 21px;
+  margin: 0 0 14px;
+}
+.billing section,
+.billing form {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(14px, 3vw, 28px);
+  min-width: 0;
+}
+.billing .split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.billing button,
+.billing input,
+.billing select {
+  font: inherit;
+  font-size: 15px;
+  color: inherit;
+  border: 1px solid #85a79b;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: white;
+  max-width: 100%;
+  min-height: 44px;
+}
+.billing button {
+  cursor: pointer;
+  font-weight: 700;
+}
+.billing button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.billing button[aria-pressed="true"],
+.billing .primary,
+.billing button:enabled:hover {
+  background: var(--green);
+  color: white;
+}
+.billing label {
+  display: block;
+  font-weight: 650;
+  margin: 14px 0;
+}
+.billing label select,
+.billing input:not([type="checkbox"], [type="date"]) {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.billing input[type="checkbox"] {
+  min-height: 0;
+  accent-color: var(--green);
+}
+.billing small {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.billing .billRow,
+.billing .pick {
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+.billing .pick {
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 14px 8px;
+}
+.billing .paper {
+  max-width: 740px;
+  margin: auto;
+}
+.billing [role="alert"] {
+  padding: 12px;
+  background: #fff0d9;
+  color: #722e00;
+}
+@media (max-width: 740px) {
+  .billing .split {
+    grid-template-columns: 1fr;
+  }
+  .billing nav {
+    gap: 6px;
+  }
+  .billing nav button {
+    padding: 8px;
+  }
+}
+@media print {
+  body {
+    background: white;
+  }
+  .billing {
+    width: 100%;
+    color: black;
+    padding: 0;
+  }
+  .billing header,
+  .billing nav,
+  .billing button,
+  .billing > .billRow,
+  .billing form,
+  .billing [role="alert"] {
+    display: none;
+  }
+  .billing .paper,
+  .billing .closing {
+    border: 0;
+    padding: 0;
+  }
+  .billing .billRow {
+    break-inside: avoid;
+  }
+  .billing .closing button:not(:first-child) {
+    display: none;
+  }
+  .billing .closing .billRow button:first-child {
+    display: block;
+    border: none;
+    padding: 0;
+  }
+}

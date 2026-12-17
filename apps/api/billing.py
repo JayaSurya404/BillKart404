@@ -1,0 +1,408 @@
+"""Owner-only local retail and service register. No gateway calls."""
+
+import hashlib
+import json
+import secrets
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal
+from uuid import UUID
+
+import asyncpg
+from fastapi import APIRouter, HTTPException, Request
+from menu import require_owner
+from public_menu import limit
+from pydantic import BaseModel, ConfigDict, Field
+from redis.exceptions import RedisError
+from shops import Shop, shop_context
+
+router = APIRouter(prefix="/v1/shops")
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+class Input(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class Setup(Input):
+    action: Literal["setup"]
+    id: UUID
+    revision: int = Field(ge=0, strict=True)
+    sku: str = Field(pattern="^[A-Za-z0-9._-]{0,32}$")
+    barcode: str = Field(pattern="^[0-9]{0,32}$")
+    hsn: str = Field(pattern="^([0-9]{4}|[0-9]{6}|[0-9]{8})?$")
+    rate: int | None = Field(ge=0, le=10000, strict=True)
+
+
+class Adjust(Input):
+    action: Literal["adjust"]
+    id: UUID
+    revision: int = Field(ge=0, strict=True)
+    delta: int = Field(strict=True, ge=-999999, le=999999)
+    reason: Literal["delivery", "damage", "count", "return"]
+
+
+class Line(Input):
+    id: UUID
+    qty: int = Field(strict=True, ge=1, le=1000000)
+
+
+class Sale(Input):
+    action: Literal["sale"]
+    request: UUID
+    lines: list[Line] = Field(min_length=1, max_length=30)
+    payment: Literal["cash", "external_upi", "external_card"]
+    service: bool = Field(strict=True)
+    confirm: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
+
+
+class Credit(Input):
+    action: Literal["credit"]
+    request: UUID
+    original: str = Field(pattern="^[A-Z0-9/-]{1,16}$")
+    reason: Literal["return", "error", "cancelled"]
+    returned: Literal[True]
+
+
+class Turn(Input):
+    action: Literal["turn"]
+    number: str
+    revision: int = Field(ge=1, strict=True)
+    stage: Literal["serving", "skipped", "done", "waiting"]
+
+
+class View(Input):
+    action: Literal["view"]
+    day: date | None = Field(default=None, ge=date(2000, 1, 1), le=date(2199, 12, 31))
+    number: str | None = Field(default=None, max_length=16)
+
+
+def ensure(ok):
+    if not ok:
+        raise HTTPException(409, "Review the register and retry")
+
+
+def rounded(n: int, d: int) -> int:
+    return (2 * n + d) // (2 * d)
+
+
+def fy(day: date) -> int:
+    return day.year - int(day.month < 4)
+
+
+def priced(row, qty, tax) -> dict:
+    grams = row["weight_grams"]
+    rate = row["rate"] if tax == "Regular" else 0
+    ensure(row["available"] and row["active"] and rate is not None)
+    ensure(tax == "Unregistered" or row["hsn"])
+    gross = rounded(row["price_paise"] * qty, grams or 1)
+    ensure(gross > 0)
+    assert rate is not None
+    gst = rounded(gross * rate, 10000 + rate)
+    return {
+        "id": str(row["id"]),
+        "name": row["name"],
+        "sku": row["sku"],
+        "hsn": row["hsn"],
+        "qty": qty,
+        "grams": grams,
+        "price": row["price_paise"],
+        "rate": rate,
+        "total": gross,
+        "cgst": gst // 2,
+        "sgst": gst - gst // 2,
+        "base": gross - gst,
+    }
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).digest()
+
+
+async def serial(db, s, series):
+    return await db.fetchval(
+        """INSERT INTO identity.bill_sequence AS b VALUES($1,$2,1)
+    ON CONFLICT(shop_id,series) DO UPDATE SET n=b.n+1 RETURNING n""",
+        s,
+        series,
+    )
+
+
+async def catalog(db, s):
+    rows = await db.fetch(
+        """SELECT p.id,coalesce(parent.name||' · ','')||p.name AS name,
+    p.price_paise,p.weight_grams,p.available,p.active AND c.active AND coalesce(parent.active AND parent.available,true) active,
+    r.sku,r.barcode,r.hsn,r.rate,coalesce(r.revision,0) revision,coalesce(r.loose,0) loose,
+    t.units,coalesce(t.revision,0) stock_rev FROM identity.products p
+    JOIN identity.categories c ON c.id=p.category_id AND c.shop_id=p.shop_id
+    LEFT JOIN identity.products parent ON parent.shop_id=p.shop_id AND parent.id=p.parent_id
+    LEFT JOIN identity.retail r ON r.shop_id=p.shop_id AND r.id=p.id
+    LEFT JOIN identity.stock t ON t.shop_id=p.shop_id AND t.id=p.id WHERE p.shop_id=$1 ORDER BY name,p.id""",
+        s,
+    )
+    return {r["id"]: dict(r) for r in rows}
+
+
+async def stock_change(db, s, row, delta, reason):
+    v = (row["units"] or 0) + delta
+    ensure(0 <= v <= 999999999)
+    ensure(
+        await db.fetchval(
+            "SELECT identity.set_stock($1,$2,$3,$4)", s, row["id"], v, row["stock_rev"]
+        )
+    )
+    await db.execute(
+        "SELECT identity.billing_log($1,$2)", s, f"stock:{row['id']}:{delta}:{reason}"
+    )
+
+
+async def deduct(db, s, row, qty):
+    if row["units"] is None:
+        ensure(not row["loose"])
+        return
+    size = row["weight_grams"] or 1
+    ensure(not row["loose"] or row["weight_grams"])
+    packs = max(0, (qty - row["loose"] + size - 1) // size)
+    left = row["loose"] + packs * size - qty
+    if packs:
+        await stock_change(db, s, row, -packs, "sale")
+    if row["loose"] != left:
+        await db.execute(
+            """INSERT INTO identity.retail AS r(shop_id,id,loose) VALUES($1,$2,$3)
+        ON CONFLICT(shop_id,id) DO UPDATE SET loose=excluded.loose,revision=r.revision+1""",
+            s,
+            row["id"],
+            left,
+        )
+
+
+async def document(db, s, key, number):
+    blob = await db.fetchval(
+        "SELECT sealed FROM identity.bills WHERE shop_id=$1 AND number=$2", s, number
+    )
+    ensure(blob)
+    await db.execute("SELECT identity.billing_log($1,$2)", s, "read:" + number)
+    return json.loads(key.decrypt(blob[:12], blob[12:], s.bytes + number.encode()))
+
+
+async def issue(db, s, key, body: Sale | Credit, now):
+    digest = fingerprint(body.model_dump(mode="json"))
+    old = await db.fetchrow(
+        "SELECT number,digest FROM identity.bills WHERE shop_id=$1 AND request=$2",
+        s,
+        body.request,
+    )
+    if old:
+        ensure(old["digest"] == digest)
+        return await document(db, s, key, old["number"])
+    original = None
+    token = None
+    if isinstance(body, Credit):
+        original = body.original
+        doc = await document(db, s, key, original)
+        ensure(not doc.get("original"))
+        doc.update(
+            original=original,
+            original_date=doc["issued"],
+            kind="Credit note",
+            reason=body.reason,
+            token=None,
+        )
+        prefix = "CN"
+        await db.execute(
+            "UPDATE identity.turns SET stage='cancelled',revision=revision+1 WHERE shop_id=$1 AND number=$2 AND stage<>'done'",
+            s,
+            original,
+        )
+    else:
+        ensure(len({x.id for x in body.lines}) == len(body.lines))
+        blob = await db.fetchval(
+            "SELECT sealed FROM identity.settings WHERE shop_id=$1", s
+        )
+        profile = Shop.model_validate_json(key.decrypt(blob[:12], blob[12:], s.bytes))
+        await db.fetch(
+            "SELECT id FROM identity.products WHERE shop_id=$1 AND id=ANY($2::uuid[]) ORDER BY id FOR SHARE",
+            s,
+            [x.id for x in body.lines],
+        )
+        items = await catalog(db, s)
+        ensure(all(x.id in items for x in body.lines))
+        free = {
+            r["product"]: r["free"]
+            for r in await db.fetch("SELECT * FROM identity.bill_available($1)", s)
+        }
+        for line in body.lines:
+            item = items[line.id]
+            if item["units"] is not None:
+                ensure(
+                    line.qty
+                    <= free[line.id] * (item["weight_grams"] or 1) + item["loose"]
+                )
+            if item["loose"]:
+                ensure(item["weight_grams"] and item["units"] is not None)
+        lines = [priced(items[x.id], x.qty, profile.tax) for x in body.lines]
+        total = sum(x["total"] for x in lines)
+        ensure(total < 5000000)
+        prefix, kind = {
+            "Regular": ("TI", "Tax invoice"),
+            "Unregistered": ("RC", "Sales receipt"),
+            "Composition": ("BS", "Bill of supply"),
+        }[profile.tax]
+        doc = {
+            "kind": kind,
+            "seller": profile.model_dump(
+                include={"name", "address", "pin", "gstin", "tax"}
+            ),
+            "lines": lines,
+            "total": total,
+            "tax": sum(x["cgst"] + x["sgst"] for x in lines),
+            "payment": body.payment,
+            "service": body.service,
+        }
+        check = fingerprint(doc).hex()
+        if not body.confirm:
+            return {**doc, "quote": check}
+        ensure(body.confirm == check)
+        for x in body.lines:
+            await deduct(db, s, items[x.id], x.qty)
+        if body.service:
+            token = await serial(db, s, "Q" + now.date().isoformat())
+    series = f"{prefix}/{fy(now.date())}/"
+    number = f"{series}{await serial(db, s, series):07d}"
+    doc.update(number=number, issued=now.isoformat(), token=token)
+    nonce = secrets.token_bytes(12)
+    sealed = nonce + key.encrypt(
+        nonce, json.dumps(doc).encode(), s.bytes + number.encode()
+    )
+    await db.execute(
+        """INSERT INTO identity.bills(shop_id,number,request,digest,issued,original,payment,total,tax,sealed)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)""",
+        s,
+        number,
+        body.request,
+        digest,
+        now,
+        original,
+        doc["payment"],
+        doc["total"],
+        doc["tax"],
+        sealed,
+    )
+    if token:
+        await db.execute(
+            "INSERT INTO identity.turns(shop_id,number,day,token) VALUES($1,$2,$3,$4)",
+            s,
+            number,
+            now.date(),
+            token,
+        )
+    await db.execute("SELECT identity.billing_log($1,$2)", s, "issue:" + number)
+    return doc
+
+
+async def register(s, body, ctx) -> dict:
+    db, _, key = ctx
+    await require_owner(db, s)
+    await db.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", str(s))
+    await db.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,51))", str(s))
+    now = datetime.now(IST)
+    if isinstance(body, (Sale, Credit)):
+        return await issue(db, s, key, body, now)
+    if isinstance(body, View):
+        if body.number:
+            return await document(db, s, key, body.number)
+        day = body.day or now.date()
+        start = datetime.combine(day, datetime.min.time(), IST)
+        docs = await db.fetch(
+            """SELECT number,original,payment,total,tax FROM identity.bills
+          WHERE shop_id=$1 AND issued>=$2 AND issued<$3 ORDER BY issued DESC""",
+            s,
+            start,
+            start + timedelta(days=1),
+        )
+        turns = await db.fetch(
+            """SELECT number,token,stage,revision,day FROM identity.turns
+          WHERE shop_id=$1 AND stage NOT IN ('done','cancelled') ORDER BY day,token""",
+            s,
+        )
+        closing = json.loads(
+            await db.fetchval("SELECT identity.order_closing($1,$2)", s, day)
+        )
+        gross = credits = tax = 0
+        for d in docs:
+            sign = -1 if d["original"] else 1
+            if d["original"]:
+                credits += d["total"]
+            else:
+                gross += d["total"]
+            tax += sign * d["tax"]
+            closing[d["payment"]] = closing.get(d["payment"], 0) + sign * d["total"]
+        return {
+            "items": list((await catalog(db, s)).values()),
+            "day": day,
+            "docs": [dict(d) for d in docs],
+            "turns": [dict(t) for t in turns],
+            "gross": gross,
+            "credits": credits,
+            "tax": tax,
+            "closing": closing,
+        }
+    if isinstance(body, Setup):
+        args = (
+            s,
+            body.id,
+            body.sku.upper() or None,
+            body.barcode or None,
+            body.hsn or None,
+            body.rate,
+        )
+        if body.revision:
+            ok = await db.fetchval(
+                """UPDATE identity.retail SET sku=$3,barcode=$4,hsn=$5,rate=$6,revision=revision+1
+             WHERE shop_id=$1 AND id=$2 AND revision=$7 RETURNING true""",
+                *args,
+                body.revision,
+            )
+        else:
+            ok = await db.fetchval(
+                "INSERT INTO identity.retail(shop_id,id,sku,barcode,hsn,rate) VALUES($1,$2,$3,$4,$5,$6) RETURNING true",
+                *args,
+            )
+        ensure(ok)
+        detail = "setup:" + str(body.id)
+    elif isinstance(body, Adjust):
+        row = (await catalog(db, s)).get(body.id)
+        ensure(row and row["stock_rev"] == body.revision and body.delta)
+        await stock_change(db, s, row, body.delta, body.reason)
+        return {"ok": True}
+    else:
+        ensure(
+            await db.fetchval(
+                """UPDATE identity.turns SET stage=$3,revision=revision+1 WHERE shop_id=$1 AND number=$2 AND revision=$4 AND
+          ((stage='waiting' AND $3 IN ('serving','skipped')) OR (stage='skipped' AND $3='waiting') OR
+          (stage='serving' AND $3 IN ('done','skipped'))) RETURNING true""",
+                s,
+                body.number,
+                body.stage,
+                body.revision,
+            )
+        )
+        detail = "turn:" + body.number + ":" + body.stage
+    await db.execute("SELECT identity.billing_log($1,$2)", s, detail)
+    return {"ok": True}
+
+
+@router.post("/billing")
+async def billing(
+    shop_id: UUID,
+    body: View | Sale | Credit | Adjust | Setup | Turn,
+    request: Request,
+    ctx=shop_context,
+):
+    await require_owner(ctx[0], shop_id)
+    try:
+        await limit(request.app.state.cache, "billing:" + str(shop_id), 120)
+        return await register(shop_id, body, ctx)
+    except asyncpg.IntegrityConstraintViolationError:
+        raise HTTPException(409, "Conflict or duplicate entry") from None
+    except (TimeoutError, RedisError, OSError):
+        raise HTTPException(503, "Register unavailable") from None

@@ -5,6 +5,7 @@ from uuid import UUID
 
 import asyncpg
 import httpx2
+from billing import router as billing_router
 from fastapi import FastAPI, Response
 from finance import router as finance_router
 from finance import run_finance
@@ -112,6 +113,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
+app.include_router(billing_router)
 app.include_router(gateway_router)
 app.include_router(finance_router)
 app.include_router(shop_router)

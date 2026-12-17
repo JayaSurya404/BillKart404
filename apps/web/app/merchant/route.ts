@@ -17,6 +17,7 @@ async function handle(req: NextRequest) {
     "counter",
     "assisted",
     "upi",
+    "billing",
     "finance",
     "refund",
     "stock",
