@@ -293,6 +293,12 @@ export default function Shops() {
                     href={"/billing?shop=" + current.id}
                   >
                     Billing &amp; services
+                  </Link>{" "}
+                  <Link
+                    className="btn small"
+                    href={"/customers?shop=" + current.id}
+                  >
+                    Customers
                   </Link>
                 </section>
               )}

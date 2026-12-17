@@ -38,10 +38,13 @@ export default function Account() {
     <main className="center">
       <article className="auth">
         <Brand />
-        <h1>Merchant account</h1>
+        <h1>My account</h1>
         {profile ? (
           <>
             <p>Signed in as {profile.email}</p>
+            <Link className="btn secondary" href="/my-privacy">
+              My visits &amp; privacy
+            </Link>
             <Link className="btn" href="/shops">
               Manage shops
             </Link>

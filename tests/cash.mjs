@@ -222,6 +222,17 @@ try {
     const token = (p, label, timeout = 4500) =>
       p.locator(".paidToken").filter({ hasText: label }).waitFor({ timeout });
     await token(page, "In queue");
+    await page
+      .getByText("Save this visit? (optional)", { exact: true })
+      .click();
+    await click("I agree · Save this visit");
+    await page.getByText("Sign in in a new tab, then retry here").waitFor();
+    assert.equal(
+      fixture(
+        `SELECT count(*) FROM identity.customers WHERE shop_id='${shop}'`,
+      ),
+      "0",
+    );
     await token(fallback, "In queue", 10000);
     stage("preparing");
     await token(page, "Preparing");

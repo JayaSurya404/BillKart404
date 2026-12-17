@@ -1,5 +1,6 @@
 import { useCallback, useState, useEffect } from "react";
 import { subscribe } from "../../live";
+import { Visit } from "../../visit";
 import { Upi } from "./upi";
 export type Receipt = {
   returned: number;
@@ -432,6 +433,14 @@ export function useCash(
             )
           )}
         </>
+      )}
+      {paid && !staff && !receipt.cancelled && (
+        <Visit
+          key={ticket.attempt}
+          code={code}
+          attempt={ticket.attempt}
+          ta={ta}
+        />
       )}
       {!receipt && <b>{ta ? "ஆர்டர் நிலை" : "Order status"}</b>}
       {error && <div role="alert">{error}</div>}

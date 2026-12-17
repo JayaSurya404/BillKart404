@@ -1,0 +1,110 @@
+.crm {
+  max-width: 1000px;
+  padding-bottom: 80px;
+  overflow-wrap: anywhere;
+}
+.crm header,
+.crm .crRow,
+.crm .crActions,
+.crm form {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.crm header,
+.crm .crRow {
+  justify-content: space-between;
+}
+.crm h1 {
+  font-size: clamp(32px, 5vw, 52px);
+  line-height: 1.12;
+  letter-spacing: -0.05em;
+  margin: 12px 0;
+}
+.crm fieldset {
+  border: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.crm .crActions,
+.crm details,
+.crm form {
+  margin: 16px 0;
+}
+.crm section {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: clamp(15px, 3vw, 28px);
+  margin: 18px 0;
+}
+.crm .crStats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+.crm .crStats section {
+  margin: 0;
+  background: #e1f4eb;
+}
+.crm strong {
+  font-size: 30px;
+  display: block;
+}
+.crm small {
+  font-size: 14px;
+  display: block;
+  color: #416356;
+}
+.crm h2 {
+  margin: 0 0 9px;
+  letter-spacing: -0.03em;
+}
+.crm .crRow {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+.crm button,
+.crm input {
+  padding: 11px 14px;
+  min-height: 44px;
+  max-width: 100%;
+  font: inherit;
+  border-radius: 10px;
+  border: 1px solid #7a9e90;
+}
+.crm button,
+.crm summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.crm button {
+  background: white;
+  color: var(--ink);
+}
+.crm button:hover:enabled,
+.crm .crActions button:first-child {
+  background: var(--green);
+  color: white;
+}
+.crm button:disabled {
+  opacity: 0.6;
+}
+.crm form {
+  align-items: end;
+}
+.crm input {
+  display: block;
+}
+.crm [role="alert"],
+.crm .danger {
+  color: #9b3309;
+}
+.crm p a,
+.crm .crActions a {
+  color: var(--green);
+  text-decoration: underline;
+}

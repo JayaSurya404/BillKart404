@@ -18,8 +18,8 @@ export default async function Login({
         <Link href="/">
           <Brand />
         </Link>
-        <h1>Merchant sign-in</h1>
-        <p>Development access · கடை உரிமையாளர்</p>
+        <h1>BillKart sign-in</h1>
+        <p>Development access · உள்நுழைவு</p>
         {status && Object.hasOwn(messages, status) && (
           <p role="status">{messages[status]}</p>
         )}

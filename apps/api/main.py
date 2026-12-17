@@ -6,6 +6,8 @@ from uuid import UUID
 import asyncpg
 import httpx2
 from billing import router as billing_router
+from crm import retention
+from crm import router as crm_router
 from fastapi import FastAPI, Response
 from finance import router as finance_router
 from finance import run_finance
@@ -99,7 +101,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
         app.state.cache = cache
         app.state.gateway = gateway
-        workers = [asyncio.create_task(run_live(app.state))]
+        workers = [
+            asyncio.create_task(run_live(app.state)),
+            asyncio.create_task(retention(app.state)),
+        ]
         if enabled(settings):
             workers.append(asyncio.create_task(reconcile(app.state)))
             workers.append(asyncio.create_task(run_finance(app.state)))
@@ -113,6 +118,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
+app.include_router(crm_router)
 app.include_router(billing_router)
 app.include_router(gateway_router)
 app.include_router(finance_router)
