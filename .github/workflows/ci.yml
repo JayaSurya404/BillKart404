@@ -21,6 +21,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: uv sync --locked
       - run: pnpm infra
+      - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/subscriptions.sql
       - run: pnpm verify
       - if: always()
         run: docker compose down

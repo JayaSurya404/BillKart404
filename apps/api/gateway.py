@@ -209,6 +209,17 @@ async def webhook(request: Request):
         raise HTTPException(400, "Invalid event")
     try:
         data = json.loads(raw)
+        if str(data["event"]).startswith("subscription."):
+            sub = data["payload"]["subscription"]["entity"]["id"]
+            if not re.fullmatch(r"sub_[A-Za-z0-9]{1,64}", sub):
+                raise ValueError
+            await state.gateway.execute(
+                "SELECT identity.subscription_wake($1,$2,$3)",
+                state.settings.razorpay_shop_id,
+                sub,
+                hashlib.sha256(event.encode()).digest(),
+            )
+            return {"accepted": True}
         if data["event"] not in {
             "payment.captured",
             "payment.failed",

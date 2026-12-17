@@ -23,6 +23,8 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
 from shops import router as shop_router
+from subscriptions import router as subscription_router
+from subscriptions import run_subscriptions
 
 
 class Settings(BaseSettings):
@@ -108,6 +110,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if enabled(settings):
             workers.append(asyncio.create_task(reconcile(app.state)))
             workers.append(asyncio.create_task(run_finance(app.state)))
+            workers.append(asyncio.create_task(run_subscriptions(app.state)))
         try:
             yield
         finally:
@@ -119,6 +122,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
 app.include_router(crm_router)
+app.include_router(subscription_router)
 app.include_router(billing_router)
 app.include_router(gateway_router)
 app.include_router(finance_router)

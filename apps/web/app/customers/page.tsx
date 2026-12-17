@@ -11,6 +11,8 @@ type Counts = {
   visits: number;
 };
 type CRM = Counts & {
+  canProfiles: boolean;
+  canExport: boolean;
   shop: string;
   rows: {
     id: string;
@@ -112,7 +114,7 @@ export default function Customers() {
       <fieldset disabled={busy}>
         <div className="crActions">
           <button onClick={() => load("list", 0)}>Refresh</button>
-          {data && (
+          {data?.canExport && (
             <button onClick={() => load("export")}>Export counts · CSV</button>
           )}
         </div>
@@ -134,52 +136,61 @@ export default function Customers() {
                 </section>
               ))}
             </div>
-            <section>
-              <h2>Saved profiles</h2>
-              <small>Numbers are unverified. Messaging is disabled.</small>
-              {!data.rows.length && (
-                <p>
-                  No profiles on this page. Customers can save a visit from
-                  their paid QR receipt.
-                </p>
-              )}
-              {data.rows.map((p) => (
-                <div key={p.id} className="crRow">
-                  <div>
-                    <b>Customer {p.id.slice(0, 8)}</b>
-                    <small>
-                      {p.suffix ? "••••••••" + p.suffix : "No phone"} ·{" "}
-                      {p.offers ? "Offers requested" : "Offers off"}
-                    </small>
+            {data.canProfiles ? (
+              <section>
+                <h2>Saved profiles</h2>
+                <small>Numbers are unverified. Messaging is disabled.</small>
+                {!data.rows.length && (
+                  <p>
+                    No profiles on this page. Customers can save a visit from
+                    their paid QR receipt.
+                  </p>
+                )}
+                {data.rows.map((p) => (
+                  <div key={p.id} className="crRow">
+                    <div>
+                      <b>Customer {p.id.slice(0, 8)}</b>
+                      <small>
+                        {p.suffix ? "••••••••" + p.suffix : "No phone"} ·{" "}
+                        {p.offers ? "Offers requested" : "Offers off"}
+                      </small>
+                    </div>
+                    <div>
+                      {p.visits} visits ·{" "}
+                      {p.visits >= 2
+                        ? "Repeat"
+                        : p.visits === 1
+                          ? "First visit"
+                          : "No recent visit"}
+                      <small>
+                        {p.latest && "Last visit " + date(p.latest)}
+                      </small>
+                    </div>
                   </div>
-                  <div>
-                    {p.visits} visits ·{" "}
-                    {p.visits >= 2
-                      ? "Repeat"
-                      : p.visits === 1
-                        ? "First visit"
-                        : "No recent visit"}
-                    <small>{p.latest && "Last visit " + date(p.latest)}</small>
+                ))}
+                {data.profiles > 40 && (
+                  <div className="crActions">
+                    <button
+                      disabled={!offset}
+                      onClick={() => load("list", offset - 40)}
+                    >
+                      Previous
+                    </button>
+                    <button
+                      disabled={offset + 40 >= data.profiles}
+                      onClick={() => load("list", offset + 40)}
+                    >
+                      Next
+                    </button>
                   </div>
-                </div>
-              ))}
-              {data.profiles > 40 && (
-                <div className="crActions">
-                  <button
-                    disabled={!offset}
-                    onClick={() => load("list", offset - 40)}
-                  >
-                    Previous
-                  </button>
-                  <button
-                    disabled={offset + 40 >= data.profiles}
-                    onClick={() => load("list", offset + 40)}
-                  >
-                    Next
-                  </button>
-                </div>
-              )}
-            </section>
+                )}
+              </section>
+            ) : (
+              <section>
+                Saved profiles require a plan with profile access.{" "}
+                <Link href="/shops">Manage your subscription in Shops</Link>
+              </section>
+            )}
             <section>
               <h2>Privacy requests</h2>
               <small>
@@ -195,7 +206,9 @@ export default function Customers() {
                       {date(c.stamp)} ·{" "}
                       {c.profile
                         ? "Customer " + c.profile.slice(0, 8)
-                        : "Profile removed"}
+                        : data.canProfiles
+                          ? "Profile removed"
+                          : "Profile hidden"}
                     </small>
                   </div>
                   {c.resolved ? (

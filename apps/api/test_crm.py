@@ -113,7 +113,16 @@ async def exercise():
         await act("grievance", **params)
         history = (await act("mine"))["history"]
         case = UUID(next(e["id"] for e in history if e["kind"] == "grievance"))
+
+        async def subscription(op, target=None):
+            raw = await db.fetchval(
+                "SELECT identity.subscription($1,$2,$3)", shop.id, op, target
+            )
+            return json.loads(raw) if raw else {}
+
+        plan = UUID("00000000-0000-4000-8000-000000000011")
         await switch(other)
+        assert not await subscription("trial", plan)
         assert not (await act("mine"))["profiles"]
         with pytest.raises(HTTPException):
             await act("visit", **visit)
@@ -123,6 +132,14 @@ async def exercise():
         assert await dashboard("export") is None
         await switch(owner)
         assert await dashboard(s=uuid4()) is None
+        starter = await dashboard()
+        assert starter and not starter["rows"] and not starter["cases"][0]["profile"]
+        assert await dashboard("export") is None
+        assert not await db.fetchval("SELECT identity.plan_admin('list','{}')")
+        trial = await subscription("trial", plan)
+        assert trial["credits"] == 20 and trial["access"] == "trial"
+        assert (await subscription("trial", plan))["conflict"]
+        assert len((await subscription("list"))["history"]) == 1
         data = await dashboard()
         assert data is not None
         assert data["repeat"] == 1 and data["rows"][0]["suffix"] == "00"
@@ -143,6 +160,11 @@ async def exercise():
             "recent",
         }
         assert (await dashboard("resolve", case) or {})["conflict"]
+        assert (await subscription("cancel", uuid4()))["conflict"]
+        assert (await subscription("cancel", UUID(trial["id"])))["credits"] == 0
+        assert (await subscription("trial", plan))["conflict"]
+        assert not (await dashboard() or {})["rows"]
+        assert await dashboard("export") is None
         await dashboard("review", case)
         await dashboard("resolve", case)
         with pytest.raises(asyncpg.InsufficientPrivilegeError):

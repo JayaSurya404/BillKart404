@@ -299,6 +299,12 @@ export default function Shops() {
                     href={"/customers?shop=" + current.id}
                   >
                     Customers
+                  </Link>{" "}
+                  <Link
+                    className="btn small"
+                    href={"/subscription?shop=" + current.id}
+                  >
+                    Subscription
                   </Link>
                 </section>
               )}

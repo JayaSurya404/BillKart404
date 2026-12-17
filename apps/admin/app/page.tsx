@@ -38,6 +38,11 @@ export default function Page() {
               ? "Sign in on this device, verify your authenticator, then reopen this page."
               : "Please retry after the authentication service recovers."}
       </p>
+      {status === 200 && (
+        <p>
+          <a href={web + "/plans"}>Manage subscription plans</a>
+        </p>
+      )}
       <a
         style={{ color: "#006950" }}
         href={web + (status === 401 ? "/login" : "/account")}
