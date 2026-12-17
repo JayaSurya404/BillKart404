@@ -1,6 +1,7 @@
 """Local integration smoke test. From the repo root run uv run --frozen python tests/live_queue.py."""
 
 import asyncio
+import socket
 import subprocess
 import sys
 from datetime import UTC, datetime, timedelta
@@ -13,27 +14,29 @@ from fastapi import HTTPException
 from redis.asyncio import Redis
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
-from finance import Refund, reserve as reserve_refund
-from kitchen import CHANNEL, Action, board
+from finance import Refund
+from finance import reserve as reserve_refund
+from kitchen import CHANNEL, Action, board, deliver
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
-    Stock,
-    stock,
     Cancellation,
-    cancel,
     CashLine,
     Counter,
     CounterChange,
-    manage_counter,
     Rules,
-    save_rules,
     Sharing,
+    Stock,
     Submission,
+    cancel,
     counter,
+    manage_counter,
+    save_rules,
     share,
+    stock,
     submit_cash,
 )
+from redis.exceptions import RedisError
 from shops import save
 from test_menu import dish
 from test_shops import profile
@@ -155,7 +158,9 @@ async def run():
                         break
             async with pool.acquire() as db, db.transaction():
                 await owner(db)
-                orders = (await board(db, shop.id))["orders"]
+                first = await board(db, shop.id)
+                assert first["cursor"] == first["paid_count"] == 16
+                orders = first["orders"]
                 assert len(orders) == 16
                 assert sum(o["counter"] == "Dining" for o in orders) == 8
                 assert sum(o["counter"] == "Parcel" for o in orders) == 8
@@ -169,11 +174,42 @@ async def run():
                         shop.id,
                         Action(reference=orders[0]["reference"], stage=stage),
                     )
-                assert len((await board(db, shop.id))["orders"]) == 15
+                latest = await board(db, shop.id)
+                assert len(latest["orders"]) == 15
+                assert latest["cursor"] == 19 and latest["paid_count"] == 16
+                # A bound, non-listening local port fails only this publisher.
+                # Keep the fixture transitions locked until the real worker can retry.
+                with socket.socket() as blocked:
+                    blocked.bind(("127.0.0.1", 0))
+                    async with Redis(
+                        host="127.0.0.1",
+                        port=blocked.getsockname()[1],
+                        socket_connect_timeout=0.2,
+                    ) as offline:
+                        try:
+                            async with db.transaction():
+                                await deliver(db, offline)
+                        except RedisError:
+                            pass
+                        else:
+                            raise AssertionError("Expected a failed publish")
+                signals = await db.fetch("SELECT * FROM identity.live_batch()")
+                rooms = [r["room"] for r in signals if r["shop_id"] == shop.id]
+                assert len(rooms) >= 3 and all(rooms)
+            async with asyncio.timeout(10):
+                async for event in pub.listen():
+                    if (
+                        event["type"] == "message"
+                        and event["data"].decode() == "guest-" + rooms[-1]
+                    ):
+                        break
+            print(
+                "Failed Redis publish retained transitions and real worker delivered guest refresh"
+            )
 
             async def return_cash():
                 async with pool.acquire() as db, db.transaction():
-                    ctx = await owner(db)
+                    await owner(db)
                     try:
                         await reserve_refund(
                             db,

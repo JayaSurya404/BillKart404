@@ -199,16 +199,59 @@ try {
     ),
     "1",
   );
-  fixture(
-    `UPDATE identity.cash_orders SET created_at=clock_timestamp()-interval '16 minutes', expires_at=clock_timestamp()-interval '1 minute' WHERE shop_id='${shop}'`,
-  );
-  await click("Check order status");
-  await page.getByText(/Expired · unpaid/).waitFor();
+  if (process.env.BILLKART_LIVE_TEST === "1") {
+    // Test only this disposable shop. Drive the actual counter and kitchen functions.
+    const wake = page.waitForEvent("websocket").then((ws) =>
+      ws.waitForEvent("framereceived", {
+        predicate: (f) => f.payload === "refresh",
+      }),
+    );
+    await page.reload();
+    await wake;
+    const fallback = await context.newPage();
+    await fallback.route("**/*?action=watch", (route) => route.abort());
+    await fallback.goto(page.url());
+    await fallback.getByText(/Unpaid · pay at counter/).waitFor();
+    fixture(`INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES('${shop}',''::bytea,'00:00');
+      INSERT INTO identity.memberships VALUES('${shop}','${shop}','owner');
+      SELECT identity.cash_counter(shop_id,reference,total) IS NOT NULL FROM identity.cash_orders WHERE shop_id='${shop}'`);
+    const stage = (value) =>
+      fixture(
+        `SELECT identity.kitchen(shop_id,reference,'${value}') IS NOT NULL FROM identity.cash_orders WHERE shop_id='${shop}'`,
+      );
+    const token = (p, label, timeout = 4500) =>
+      p.locator(".paidToken").filter({ hasText: label }).waitFor({ timeout });
+    await token(page, "In queue");
+    await token(fallback, "In queue", 10000);
+    stage("preparing");
+    await token(page, "Preparing");
+    await context.setOffline(true);
+    stage("ready");
+    await context.setOffline(false);
+    await token(page, "Ready for pickup", 10000);
+    await token(fallback, "Ready for pickup", 10000);
+    stage("collected");
+    await token(page, "Collected", 10000);
+    await token(fallback, "Collected", 10000);
+    await fallback.close();
+    console.log(
+      "Guest socket, polling-only tab, offline recovery and collection passed",
+    );
+  } else {
+    fixture(
+      `UPDATE identity.cash_orders SET created_at=clock_timestamp()-interval '16 minutes', expires_at=clock_timestamp()-interval '1 minute' WHERE shop_id='${shop}'`,
+    );
+    await click("Check order status");
+    await page.getByText(/Expired · unpaid/).waitFor();
+  }
   await click("Done");
   await page.reload();
-  await page
-    .getByRole("button", { name: "Customize Coffee · Large" })
-    .waitFor();
+  if (process.env.BILLKART_LIVE_TEST === "1")
+    await page.getByText("Sold out", { exact: true }).waitFor();
+  else
+    await page
+      .getByRole("button", { name: "Customize Coffee · Large" })
+      .waitFor();
   await page.goto("http://127.0.0.1:3000/counter/" + shop);
   await page.getByText(/Check your staff access/).waitFor();
   await page.goto("http://127.0.0.1:3000/s/" + code);
@@ -228,11 +271,15 @@ try {
     404,
   );
   console.log(
-    "Photo delivery, revocation, cash submission, reload, status and expiry passed",
+    "Photo delivery, revocation, cash submission, reload and receipt status passed",
   );
 } finally {
   if (created)
-    fixture(`DELETE FROM identity.cash_orders WHERE shop_id='${shop}';
+    fixture(`DELETE FROM identity.queue_events WHERE shop_id='${shop}';
+ DELETE FROM identity.token_sequences WHERE shop_id='${shop}';
+ DELETE FROM identity.memberships WHERE shop_id='${shop}';
+ DELETE FROM identity.settings WHERE shop_id='${shop}';
+ DELETE FROM identity.cash_orders WHERE shop_id='${shop}';
  DELETE FROM identity.public_menus WHERE shop_id='${shop}';
  DELETE FROM identity.modifiers WHERE shop_id='${shop}';
  DELETE FROM identity.products WHERE shop_id='${shop}';

@@ -223,6 +223,13 @@ async def cash_flow():
         )
         assert (await quote(db, code, cart, instant))["total_paise"] == 2550
         created = await submit_cash(db, code, order)
+        room_sql = "SELECT identity.guest_room($1,$2,$3)"
+        proof = hashlib.sha256(str(code).encode()).digest()
+        room = await db.fetchval(room_sql, code, order.attempt, proof)
+        assert room and len(room) == 64
+        assert not await db.fetchval(room_sql, code, order.attempt, b"other")
+        assert not await db.fetchval(room_sql, main_code, order.attempt, proof)
+        assert not await db.fetchval(room_sql, code, uuid4(), proof)
         assert created["counter"] == "Parcel"
         await manage_counter(
             shop.id, CounterChange(action="revoke", menu_code=main_code, code=code), ctx
@@ -321,9 +328,12 @@ async def cash_flow():
         assert any(
             x["name"] == "Idli · Mini · 250 g" for x in view["orders"][0]["items"]
         )
+        assert view["orders"][0]["payment"] == "cash"
+        assert view["cursor"] == view["paid_count"] == 1
         assert view["orders"][0]["counter"] == "Parcel"
         assert set(view["orders"][0]) == {
             "reference",
+            "payment",
             "counter",
             "parcel",
             "token",
@@ -353,7 +363,10 @@ async def cash_flow():
                 Cancellation(reference=lookup.reference, stage="paid", reason="entry"),
                 ctx,
             )
-        assert not (await board(db, shop.id, collected))["orders"]
+        after_collection = await board(db, shop.id, collected)
+        assert not after_collection["orders"]
+        assert after_collection["cursor"] == 4 and after_collection["paid_count"] == 1
+        assert not await db.fetchval(room_sql, code, order.attempt, proof)
         assert (await counter(shop.id, Counter(reference=lookup.reference), ctx))[
             "stage"
         ] == "collected"

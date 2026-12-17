@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Volume2, VolumeX, ArrowLeft, ChefHat } from "lucide-react";
 import { Brand } from "../brand";
 import "./kitchen.css";
+import { subscribe } from "../live";
 
 const steps = {
   paid: "preparing",
@@ -17,6 +18,7 @@ const labels = {
   ready: "Mark collected",
 };
 type Ticket = {
+  payment: "cash" | "test_upi";
   reference: string;
   parcel: boolean;
   counter: string | null;
@@ -26,7 +28,13 @@ type Ticket = {
   received: string;
   items: { name: string; category: string; quantity: number }[];
 };
-type Board = { shop: string; role: string; orders: Ticket[] };
+type Board = {
+  cursor: number;
+  paid_count: number;
+  shop: string;
+  role: string;
+  orders: Ticket[];
+};
 async function api(action: string, body?: object) {
   const id = new URLSearchParams(location.search).get("shop") ?? "";
   const r = await fetch(
@@ -64,10 +72,7 @@ export default function Kitchen() {
     let active = true,
       running = false,
       again = false;
-    let socket: WebSocket | undefined,
-      retry: number | undefined,
-      watch: number | undefined;
-    let previous: Set<string> | undefined;
+    let previous: Pick<Board, "cursor" | "paid_count"> | undefined;
     async function read() {
       if (!active) return;
       if (running) {
@@ -78,20 +83,30 @@ export default function Kitchen() {
       try {
         const next: Board = await api("kitchen");
         if (!active) return;
-        const count = next.orders.filter(
-          (o) => o.stage === "paid" && !previous?.has(o.reference),
-        ).length;
-        if (previous && count && audio.current) beep(audio.current);
+        if (previous && next.cursor < previous.cursor) return;
+        const count = previous ? next.paid_count - previous.paid_count : 0;
+        if (count > 0 && audio.current) {
+          try {
+            beep(audio.current);
+          } catch {
+            setSound(false);
+            audio.current = null;
+          }
+        }
         notice(
-          previous && count
-            ? count + " new paid order" + (count === 1 ? "" : "s")
+          count > 0
+            ? count +
+                " new paid order" +
+                (count === 1 ? "" : "s") +
+                " since last update"
             : "",
         );
-        previous = new Set(next.orders.map((o) => o.reference));
+        previous = { cursor: next.cursor, paid_count: next.paid_count };
         setBoard(next);
       } catch (e) {
         if (!active) return;
         if (e instanceof Error && ["401", "403"].includes(e.message)) {
+          previous = undefined;
           setBoard(undefined);
           notice("Access denied. Check your sign-in and shop role.");
         } else
@@ -105,43 +120,15 @@ export default function Kitchen() {
       }
     }
     reload.current = read;
-    function reconnect() {
-      if (!active) return;
-      setLive(false);
-      clearTimeout(watch);
-      clearTimeout(retry);
-      retry = window.setTimeout(connect, 8000);
-    }
-    async function connect() {
-      try {
-        const { ticket } = await api("socket", {});
-        if (!active) return;
-        const ws = new WebSocket("ws://127.0.0.1:8000/v1/live");
-        socket = ws;
-        ws.onopen = () => ws.send(ticket);
-        ws.onmessage = (e) => {
-          if (!active) return;
-          clearTimeout(watch);
-          watch = window.setTimeout(() => ws.close(), 35000);
-          setLive(true);
-          if (e.data === "refresh") void read();
-        };
-        ws.onclose = reconnect;
-      } catch {
-        reconnect();
-      }
-    }
     void read();
-    void connect();
+    const stop = subscribe(() => api("socket", {}), read, setLive);
     const poll = window.setInterval(read, 15000);
     window.addEventListener("online", read);
     document.addEventListener("visibilitychange", read);
     return () => {
       active = false;
-      socket?.close();
+      stop();
       clearInterval(poll);
-      clearTimeout(retry);
-      clearTimeout(watch);
       window.removeEventListener("online", read);
       document.removeEventListener("visibilitychange", read);
       void audio.current?.close();
@@ -157,6 +144,7 @@ export default function Kitchen() {
       });
       reload.current();
     } catch (e) {
+      reload.current();
       notice(
         e instanceof Error && e.message === "409"
           ? "Already changed on another screen. Refresh the queue."
@@ -195,7 +183,10 @@ export default function Kitchen() {
       <main className="wrap">
         <div className="queueTop">
           <div>
-            <small>{board?.shop}</small>
+            <small>
+              {board?.shop}
+              {board && " · " + board.orders.length + " active"}
+            </small>
             <h1>Kitchen queue</h1>
           </div>
           <div className="queueTools">
@@ -236,6 +227,11 @@ export default function Kitchen() {
                           IST
                         </time>
                       </div>
+                      <p>
+                        {o.payment === "cash"
+                          ? "Cash received"
+                          : "UPI verified · Test"}
+                      </p>
                       {o.parcel && <strong>Parcel · பார்சல்</strong>}
                       {o.counter && <p>Counter · {o.counter}</p>}
                       {o.items.map((item, i) => (

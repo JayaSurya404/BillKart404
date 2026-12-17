@@ -32,7 +32,7 @@ async function handle(
       return new Response(null, { status: 403, headers });
     if (
       post &&
-      ["cash", "upi", "confirm"].includes(action ?? "") &&
+      ["cash", "upi", "confirm", "watch"].includes(action ?? "") &&
       session !== cookie
     )
       return new Response(null, { status: 403, headers });
@@ -50,11 +50,13 @@ async function handle(
             (image
               ? "/photo/" + image
               : post
-                ? action === "upi"
-                  ? "/upi"
-                  : action === "cash"
-                    ? "/cash"
-                    : "/quote"
+                ? action === "watch"
+                  ? "/watch"
+                  : action === "upi"
+                    ? "/upi"
+                    : action === "cash"
+                      ? "/cash"
+                      : "/quote"
                 : ""),
       {
         method: req.method,

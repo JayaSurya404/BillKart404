@@ -1,4 +1,5 @@
 import { useCallback, useState, useEffect } from "react";
+import { subscribe } from "../../live";
 import { Upi } from "./upi";
 export type Receipt = {
   returned: number;
@@ -170,8 +171,18 @@ export function useCash(
     if (!ticket || ticket.lines || finished || pending) return;
     let active = true;
     const controller = new AbortController();
-    let timer: number;
+    let timer: number,
+      running = false,
+      again = false,
+      live = false;
     async function status() {
+      if (!active) return;
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      clearTimeout(timer);
       try {
         const response = await fetch(endpoint, {
           method: "POST",
@@ -182,7 +193,10 @@ export function useCash(
               : { attempt: ticket?.attempt },
           ),
           cache: "no-store",
-          signal: controller.signal,
+          signal: AbortSignal.any([
+            controller.signal,
+            AbortSignal.timeout(8000),
+          ]),
         });
         if (active && response.status === 404) {
           dismiss();
@@ -217,11 +231,45 @@ export function useCash(
               : "Status refresh delayed. Retrying…",
           );
       } finally {
-        if (active) timer = window.setTimeout(status, 6000);
+        running = false;
+        if (active)
+          timer = window.setTimeout(status, again ? 0 : live ? 15000 : 6000);
+        again = false;
       }
     }
     void status();
+    const stop = staff
+      ? undefined
+      : subscribe(
+          async () => {
+            const res = await fetch(
+              "/public-menu/" + encodeURIComponent(code) + "?action=watch",
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ attempt: ticket.attempt }),
+                signal: AbortSignal.any([
+                  controller.signal,
+                  AbortSignal.timeout(8000),
+                ]),
+                cache: "no-store",
+              },
+            );
+            if (!res.ok) throw Error();
+            return res.json();
+          },
+          status,
+          (value) => {
+            if (live && !value) void status();
+            live = value;
+          },
+        );
+    window.addEventListener("online", status);
+    document.addEventListener("visibilitychange", status);
     return () => {
+      stop?.();
+      window.removeEventListener("online", status);
+      document.removeEventListener("visibilitychange", status);
       active = false;
       controller.abort();
       clearTimeout(timer);

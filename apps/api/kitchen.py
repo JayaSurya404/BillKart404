@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import secrets
@@ -7,7 +8,15 @@ from typing import Literal
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from public_menu import limit
 from pydantic import BaseModel, ConfigDict, Field
 from redis.exceptions import RedisError
 from shops import shop_context
@@ -49,7 +58,10 @@ async def advance(shop_id: UUID, body: Action, ctx=shop_context):
 
 
 @router.post("/v1/shops/socket")
-async def socket_ticket(shop_id: UUID, request: Request, ctx=shop_context):
+async def socket_ticket(
+    shop_id: UUID, request: Request, response: Response, ctx=shop_context
+):
+    response.headers["Cache-Control"] = "no-store"
     db = ctx[0]
     uid = await db.fetchval(
         """SELECT user_id FROM identity.memberships WHERE shop_id=$1
@@ -58,9 +70,58 @@ async def socket_ticket(shop_id: UUID, request: Request, ctx=shop_context):
     )
     if not uid:
         raise HTTPException(403, "Shop access required")
+    try:
+        cache = request.app.state.cache
+        await limit(cache, f"socket:{shop_id}:{uid}", 30)
+        return await issue(cache, f"{shop_id}:{uid}")
+    except (RedisError, TimeoutError, OSError):
+        raise HTTPException(503, "Live updates unavailable") from None
+
+
+async def issue(cache, claim):
     ticket = secrets.token_urlsafe(32)
-    await request.app.state.cache.set("socket:" + ticket, f"{shop_id}:{uid}", ex=30)
+    await cache.set("socket:" + ticket, claim, ex=30)
     return {"ticket": ticket}
+
+
+class Watch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    attempt: UUID
+
+
+@router.post("/v1/public/menu/{code}/watch")
+async def watch(code: UUID, body: Watch, request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    session = request.headers.get("x-menu-session", "")
+    if len(session) != 36:
+        raise HTTPException(403, "Browser session required")
+    proof = hashlib.sha256((str(code) + session).encode()).digest()
+    state = request.app.state
+    try:
+        await limit(state.cache, "watch:" + proof.hex(), 20)
+        await limit(state.cache, "watch-menu:" + str(code), 600)
+        async with state.identity.acquire(timeout=3) as db:
+            room = await db.fetchval(
+                "SELECT identity.guest_room($1,$2,$3)", code, body.attempt, proof
+            )
+        if not room:
+            raise HTTPException(404, "No active order")
+        return await issue(state.cache, "guest-" + room + ":guest")
+    except (RedisError, TimeoutError, OSError):
+        raise HTTPException(503, "Live updates unavailable") from None
+
+
+async def deliver(db, cache):
+    batch = await db.fetch("SELECT * FROM identity.live_batch()")
+    if batch:
+        async with cache.pipeline(transaction=False) as pipe:
+            rooms = {str(r["shop_id"]) for r in batch}
+            rooms.update("guest-" + r["room"] for r in batch if r["room"])
+            for room in rooms:
+                pipe.publish(CHANNEL, room)
+            await pipe.execute()
+        await db.execute("SELECT identity.mark_signals($1)", [r["id"] for r in batch])
+    return len(batch)
 
 
 async def distribute(state):
@@ -68,17 +129,15 @@ async def distribute(state):
     while True:
         try:
             async with state.identity.acquire(timeout=2) as db, db.transaction():
-                batch = await db.fetch("SELECT * FROM identity.pending_signals()")
-                if batch:
-                    async with state.cache.pipeline(transaction=False) as pipe:
-                        for shop in {str(r["shop_id"]) for r in batch}:
-                            pipe.publish(CHANNEL, shop)
-                        await pipe.execute()
-                    await db.execute(
-                        "SELECT identity.mark_signals($1)", [r["id"] for r in batch]
-                    )
+                batch = await deliver(db, state.cache)
             await asyncio.sleep(0.1 if batch else 0.7)
-        except (RedisError, OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
+        except (
+            RedisError,
+            TimeoutError,
+            OSError,
+            asyncpg.PostgresError,
+            asyncpg.InterfaceError,
+        ):
             logger.warning("Kitchen signal delivery delayed")
             await asyncio.sleep(4)
 
@@ -95,7 +154,7 @@ async def listen(state):
                     if msg and msg["type"] == "message":
                         for signal in state.listeners.get(msg["data"].decode(), ()):
                             signal.set()
-        except (RedisError, OSError, UnicodeError):
+        except (RedisError, TimeoutError, OSError, UnicodeError):
             logger.warning("Kitchen subscription reconnecting")
             await asyncio.sleep(4)
 
@@ -128,7 +187,10 @@ async def live(ws: WebSocket):
     signal = asyncio.Event()
     shop = ""
     try:
-        ticket = await asyncio.wait_for(ws.receive_text(), 5)
+        frame = await asyncio.wait_for(ws.receive(), 5)
+        if frame["type"] == "websocket.disconnect":
+            return
+        ticket = frame.get("text") or ""
         if len(ticket) != 43:
             await ws.close(code=1008)
             return
@@ -147,6 +209,10 @@ async def live(ws: WebSocket):
                     await ws.send_text("ping")
                     continue
                 signal.clear()
+                if uid == "guest":
+                    await ws.send_text("refresh")
+                    await asyncio.sleep(0.35)
+                    continue
                 async with state.identity.acquire(timeout=3) as db, db.transaction():
                     await db.execute(
                         "SELECT set_config('billkart.user_id',$1,true)", uid
@@ -161,7 +227,7 @@ async def live(ws: WebSocket):
                     return
                 await ws.send_text("refresh")
                 await asyncio.sleep(0.35)
-    except (RedisError, TimeoutError):
+    except (RedisError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError):
         await ws.close(code=1012)
     except (WebSocketDisconnect, OSError):
         pass
