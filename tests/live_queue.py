@@ -123,7 +123,7 @@ async def run():
             assert len(routes) == 2
         try:
 
-            async def pay(route):
+            async def pay(route, external=None):
                 code = route["code"]
                 async with pool.acquire() as db, db.transaction():
                     ctx = await owner(db)
@@ -140,6 +140,13 @@ async def run():
                         ],
                     )
                     ref = (await submit_cash(db, code, order))["reference"]
+                    if external:
+                        body = Counter(reference=ref, external=external, expected=4700)
+                        receipt = await counter(shop.id, body, ctx)
+                        assert receipt["method"] == external
+                        assert receipt["tender"] is receipt["change"] is None
+                        assert receipt == await counter(shop.id, body, ctx)
+                        raise RollbackProbe
                     body = Counter(reference=ref, tender=5000)
                     receipt = await counter(shop.id, body, ctx)
                     assert receipt == await counter(shop.id, body, ctx)
@@ -147,6 +154,17 @@ async def run():
                     assert receipt["change"] == 300
                     assert receipt["counter"] == route["label"]
                     return receipt["token"]
+
+            class RollbackProbe(Exception):
+                pass
+
+            for method in ("external_card", "external_upi"):
+                try:
+                    await pay(routes[0], method)
+                except RollbackProbe:
+                    continue
+                raise AssertionError("Expected a rolled back external receipt")
+            print("Both staff-recorded tenders and retries passed")
 
             tokens = await asyncio.gather(*(pay(routes[i % 2]) for i in range(16)))
             assert sorted(tokens) == list(range(1, 17))

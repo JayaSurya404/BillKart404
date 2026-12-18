@@ -18,7 +18,7 @@ const labels = {
   ready: "Mark collected",
 };
 type Ticket = {
-  payment: "cash" | "test_upi";
+  payment: "cash" | "test_upi" | "test_card" | "external_upi" | "external_card";
   reference: string;
   parcel: boolean;
   counter: string | null;
@@ -230,7 +230,12 @@ export default function Kitchen() {
                       <p>
                         {o.payment === "cash"
                           ? "Cash received"
-                          : "UPI verified · Test"}
+                          : {
+                              test_upi: "UPI verified · Test",
+                              test_card: "Card verified · Test",
+                              external_card: "Card · Staff recorded",
+                              external_upi: "UPI · Staff recorded",
+                            }[o.payment]}
                       </p>
                       {o.parcel && <strong>Parcel · பார்சல்</strong>}
                       {o.counter && <p>Counter · {o.counter}</p>}

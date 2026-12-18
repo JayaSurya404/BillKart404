@@ -47,8 +47,8 @@ export function Upi({
       busy ||
       !confirm(
         ta
-          ? "சோதனை UPI முறைக்கு மாற்றினால் இந்த ஆர்டருக்கு ரொக்கமாகச் செலுத்த முடியாது. தொடரவா?"
-          : "Switch to Razorpay test UPI? Cash collection will be locked for this order.",
+          ? "சோதனை UPI அல்லது கார்டு முறைக்கு மாறவா? பணம் செலுத்த முயன்ற பிறகு ரொக்கமாகச் செலுத்த வேண்டாம்."
+          : "Switch to Razorpay test checkout? Only staff can switch an unused checkout back to cash. Never pay twice.",
       )
     )
       return;
@@ -86,10 +86,15 @@ export function Upi({
         order_id,
         currency: "INR",
         name: "BillKart · Test",
-        description: "UPI · " + reference,
+        description: "Online · " + reference,
         config: {
           display: {
-            blocks: { upi: { name: "UPI", instruments: [{ method: "upi" }] } },
+            blocks: {
+              upi: {
+                name: "UPI or card",
+                instruments: [{ method: "upi" }, { method: "card" }],
+              },
+            },
             sequence: ["block.upi"],
             preferences: { show_default_blocks: false },
           },
@@ -124,8 +129,8 @@ export function Upi({
       setBusy(false);
       setNotice(
         ta
-          ? "UPI திறக்கவில்லை. ஆர்டர் நிலையைச் சரிபார்க்கவும்."
-          : "Could not open UPI. Check order status before trying again.",
+          ? "Razorpay திறக்கவில்லை. ஆர்டர் நிலையைச் சரிபார்க்கவும்."
+          : "Could not open Razorpay. Check order status before trying again.",
       );
       refresh();
     }
@@ -136,8 +141,8 @@ export function Upi({
         {busy
           ? "…"
           : ta
-            ? "UPI சோதனை · Razorpay"
-            : "Pay by UPI · Razorpay test"}
+            ? "UPI / கார்டு சோதனை · Razorpay"
+            : "Pay by UPI or card where available · Razorpay test"}
       </button>
       {notice && <p role="status">{notice}</p>}
     </>

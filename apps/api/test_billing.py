@@ -4,7 +4,19 @@ from uuid import uuid4
 
 import asyncpg
 import pytest
-from billing import Adjust, Credit, Line, Sale, Setup, Turn, View, fy, priced, register
+from billing import (
+    Adjust,
+    Credit,
+    Drawer,
+    Line,
+    Sale,
+    Setup,
+    Turn,
+    View,
+    fy,
+    priced,
+    register,
+)
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from main import Settings
@@ -101,6 +113,51 @@ async def exercise():
         assert state["closing"] == {"external_upi": 638}
         assert state["items"][0]["units"] == 1 and state["items"][0]["loose"] == 375
         assert bill["token"] == 1
+        assert state["drawer"]["expected"] == 0
+        for i, (kind, amount, before, after) in enumerate(
+            [
+                ("float", 10000, 0, 10000),
+                ("in", 1000, 10000, 11000),
+                ("out", 500, 11000, 10500),
+                ("deposit", 5000, 10500, 5500),
+                ("count", 5400, 5500, 5500),
+            ]
+        ):
+            move = Drawer.model_validate(
+                {
+                    "action": "drawer",
+                    "day": state["day"],
+                    "revision": i,
+                    "request": uuid4(),
+                    "kind": kind,
+                    "amount": amount,
+                    "expected": before,
+                }
+            )
+            assert await run(move) == await run(move)
+            snapshot = await run(view)
+            assert snapshot["drawer"]["expected"] == after
+            assert len(snapshot["drawer"]["entries"]) == i + 1
+            assert snapshot["closing"] == state["closing"]
+            with pytest.raises(HTTPException):
+                await run(move.model_copy(update={"request": uuid4()}))
+        with pytest.raises(HTTPException):
+            await run(
+                Drawer(
+                    action="drawer",
+                    day=state["day"],
+                    revision=5,
+                    request=uuid4(),
+                    kind="out",
+                    amount=5501,
+                    expected=5500,
+                )
+            )
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            async with db.transaction():
+                await db.execute(
+                    "DELETE FROM identity.drawer_entries WHERE shop_id=$1", shop.id
+                )
         for rev, stage in enumerate(["skipped", "waiting", "serving", "done"], 1):
             await run(
                 Turn.model_validate(

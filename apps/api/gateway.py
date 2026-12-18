@@ -162,6 +162,76 @@ async def wake(state, order, event, raw):
     )
 
 
+class SwitchCash(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reference: str = Field(pattern="^[A-F0-9]{10}$")
+    expected: int = Field(strict=True, ge=100, le=999999999999)
+    tender: int = Field(strict=True, ge=100, le=999999999999)
+
+
+async def collect_unused(state, shop, actor, body: SwitchCash):
+    conflict = HTTPException(409, "Keep cash locked and check payment status")
+    if (
+        not enabled(state.settings)
+        or shop != state.settings.razorpay_shop_id
+        or body.tender < body.expected
+    ):
+        raise conflict
+    args = (shop, body.reference, actor, body.expected)
+    order = await state.gateway.fetchval(
+        "SELECT identity.switch_candidate($1,$2,$3,$4)", *args
+    )
+    if not order or not re.fullmatch(ORDER, order):
+        raise conflict
+    # No database locks across provider requests. Check both resources, then
+    # revalidate membership, binding and local events under the settlement lock.
+    payments = await provider(state, "/" + order + "/payments")
+    if (
+        payments.get("entity") != "collection"
+        or payments.get("items") != []
+        or type(payments.get("count")) is not int
+        or payments["count"] != 0
+    ):
+        raise conflict
+    current = await provider(state, "/" + order)
+    required = {
+        "entity": "order",
+        "id": order,
+        "status": "created",
+        "currency": "INR",
+        "amount": body.expected,
+        "amount_due": body.expected,
+        "amount_paid": 0,
+        "attempts": 0,
+    }
+    if any(
+        type(current.get(k)) is not type(v) or current[k] != v
+        for k, v in required.items()
+    ):
+        raise conflict
+    raw = await state.gateway.fetchval(
+        "SELECT identity.switch_cash($1,$2,$3,$4,$5,$6)", *args, order, body.tender
+    )
+    if not raw:
+        raise conflict
+    return json.loads(raw)
+
+
+@router.post("/v1/shops/switch-cash")
+async def switch_cash(
+    shop_id: UUID, body: SwitchCash, request: Request, response: Response
+):
+    state = configured(request)
+    actor, _, _ = await verify(request)
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        await limit(state.cache, f"switch:{shop_id}:{actor}", 6)
+        await limit(state.cache, f"switch-shop:{shop_id}", 30)
+        return await collect_unused(state, shop_id, actor, body)
+    except (RedisError, TimeoutError, OSError, asyncpg.PostgresError):
+        raise HTTPException(503, "Look up the order before collecting cash") from None
+
+
 class Confirmation(BaseModel):
     model_config = ConfigDict(extra="forbid")
     razorpay_order_id: str = Field(pattern="^" + ORDER + "$")
@@ -253,13 +323,15 @@ async def inspect_order(state, job):
         return (
             "failed"
             if items and all(p.get("status") == "failed" for p in items)
+            else "attempted"
+            if items
             else "pending"
         ), None
     p = captured[0]
     if (
         len(captured) != 1
         or p.get("entity") != "payment"
-        or p.get("method") != "upi"
+        or p.get("method") not in ("upi", "card")
         or not isinstance(p.get("id"), str)
         or not re.fullmatch(PAY, p["id"])
         or p.get("order_id") != order
@@ -278,7 +350,7 @@ async def inspect_order(state, job):
         p["id"],
     ):
         return "review", None
-    return "captured", p["id"]
+    return ("captured_card" if p["method"] == "card" else "captured"), p["id"]
 
 
 async def reconcile(state):

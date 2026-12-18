@@ -11,6 +11,11 @@ GRANT USAGE ON SCHEMA identity TO bk_gateway;
 
 ALTER TABLE identity.cash_orders ADD COLUMN IF NOT EXISTS gateway_state text,
  ADD COLUMN IF NOT EXISTS gateway_payment text;
+-- Local bootstrap replays historical migrations. Preserve the stronger 024 constraint.
+DO $guard$
+BEGIN
+IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='identity.cash_orders'::regclass
+ AND conname='payment_coverage_check') THEN
 ALTER TABLE identity.cash_orders DROP CONSTRAINT IF EXISTS cash_orders_check;
 ALTER TABLE identity.cash_orders ADD CONSTRAINT cash_orders_check CHECK (
  (received_at IS NULL AND received_by IS NULL AND tender IS NULL AND gateway_payment IS NULL)
@@ -19,6 +24,8 @@ ALTER TABLE identity.cash_orders ADD CONSTRAINT cash_orders_check CHECK (
   OR (method='upi' AND received_by IS NULL AND tender IS NULL AND gateway_payment IS NOT NULL AND gateway_state IS NOT DISTINCT FROM 'captured')
   ))
 );
+END IF;
+END $guard$;
 CREATE UNIQUE INDEX IF NOT EXISTS payment_once ON identity.cash_orders(gateway_payment) WHERE gateway_payment IS NOT NULL;
 CREATE TABLE IF NOT EXISTS identity.gateway_orders(
  shop_id uuid NOT NULL, reference text NOT NULL, receipt uuid DEFAULT gen_random_uuid() PRIMARY KEY,

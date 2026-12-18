@@ -494,7 +494,7 @@ export function useCart(
                   window.scrollTo(0, 0);
                 }}
               >
-                {ta ? "ஆர்டர் நிலை" : "View existing cash order"}
+                {ta ? "ஆர்டர் நிலை" : "View existing order"}
               </button>
             ) : result?.items === items && result.valid && !invalid ? (
               <button
@@ -522,15 +522,15 @@ export function useCart(
               >
                 {upi
                   ? ta
-                    ? "ஆர்டர் செய்யவும் · ரொக்கம் அல்லது சோதனை UPI"
-                    : "Place order · Cash or test UPI"
+                    ? "ஆர்டர் செய்யவும் · கவுண்டர் அல்லது Razorpay சோதனை"
+                    : "Place order · Counter or Razorpay test"
                   : staff
                     ? ta
                       ? "பில் உருவாக்கு"
-                      : "Create unpaid cash bill"
+                      : "Create unpaid counter bill"
                     : ta
                       ? "ஆர்டர் செய்யவும் · கவுண்டரில் பணம் செலுத்தவும்"
-                      : "Place order · Pay cash at counter"}
+                      : "Place order · Pay at counter"}
               </button>
             ) : (
               <button

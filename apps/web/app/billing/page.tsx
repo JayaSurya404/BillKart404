@@ -68,6 +68,18 @@ type Register = {
   day: string;
   docs: Summary[];
   closing: Record<string, number>;
+  drawer: {
+    expected: number;
+    today: boolean;
+    entries: {
+      request: string;
+      seq: number;
+      kind: string;
+      amount: number;
+      expected: number;
+      recorded: string;
+    }[];
+  };
   gross: number;
   credits: number;
   tax: number;
@@ -78,6 +90,7 @@ const tender: Record<string, string> = {
   external_upi: "External UPI",
   external_card: "External card",
   test_upi: "Test UPI",
+  test_card: "Test card",
 };
 const money = (p: number) => "₹" + (p / 100).toFixed(2);
 const stamp = (v: string) =>
@@ -169,6 +182,137 @@ function Paper({ bill: b }: { bill: Bill }) {
         <div>Manually recorded · No gateway verification</div>
       )}
       {b.number && <p>Authorised signature __________________</p>}
+    </section>
+  );
+}
+const movement: Record<string, string> = {
+  float: "Opening float",
+  in: "Cash in",
+  out: "Cash out",
+  deposit: "Bank deposit",
+  count: "Physical count",
+};
+function DrawerPanel({
+  data,
+  busy,
+  update,
+}: {
+  data: Register;
+  busy: boolean;
+  update: (body: object) => void;
+}) {
+  const { entries, expected, today } = data.drawer;
+  const [kind, select] = useState(entries.length ? "count" : "float");
+  const [value, enter] = useState("");
+  const [whole, part = ""] = value.split(".");
+  const paise = /^\d{1,9}(?:\.\d{1,2})?$/.test(value)
+    ? Number(whole) * 100 + Number(part.padEnd(2, "0"))
+    : -1;
+  const count = kind === "count";
+  const last = entries[0];
+  const valid =
+    paise >= (count ? 0 : 1) &&
+    (!["out", "deposit"].includes(kind) || paise <= expected);
+  const difference = (n: number) =>
+    n === 0 ? "Balanced" : (n < 0 ? "Short " : "Over ") + money(Math.abs(n));
+  return (
+    <section className="drawerPanel">
+      <h3>Cash drawer · All counters</h3>
+      <div className="billRow">
+        <span>Expected in drawer</span>
+        <strong>{money(expected)}</strong>
+      </div>
+      <p>
+        {last?.kind === "count" && last.expected === expected
+          ? "Last count · " +
+            money(last.amount) +
+            " · " +
+            difference(last.amount - expected)
+          : "Count needed to reconcile this balance."}
+      </p>
+      {today && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (
+              !valid ||
+              busy ||
+              !confirm(
+                movement[kind] +
+                  " · " +
+                  money(paise) +
+                  " for " +
+                  data.day +
+                  "? This entry stays in the drawer history.",
+              )
+            )
+              return;
+            update({
+              action: "drawer",
+              kind,
+              day: data.day,
+              request: crypto.randomUUID(),
+              amount: paise,
+              revision: entries.length,
+              expected,
+            });
+          }}
+        >
+          <label>
+            Drawer entry
+            <select
+              value={kind}
+              onChange={(e) => {
+                select(e.target.value);
+                enter("");
+              }}
+            >
+              {Object.entries(movement)
+                .filter(([key]) => key !== "float" || !entries.length)
+                .map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            {count ? "Counted cash" : "Amount"} (₹)
+            <input
+              inputMode="decimal"
+              value={value}
+              placeholder="0.00"
+              onChange={(e) => enter(e.target.value)}
+            />
+          </label>
+          {valid && (
+            <p aria-live="polite">
+              {count
+                ? difference(paise - expected)
+                : "New balance " +
+                  money(
+                    expected +
+                      (["out", "deposit"].includes(kind) ? -paise : paise),
+                  )}
+            </p>
+          )}
+          <button disabled={busy || !valid}>
+            {count ? "Save count" : "Record movement"}
+          </button>
+        </form>
+      )}
+      {entries.map((row) => (
+        <div key={row.request} className="billRow">
+          <span>
+            {stamp(row.recorded)} · {movement[row.kind]}
+          </span>
+          <b>
+            {money(row.amount)}
+            {row.kind === "count" &&
+              " · " + difference(row.amount - row.expected)}
+          </b>
+        </div>
+      ))}
     </section>
   );
 }
@@ -671,6 +815,18 @@ export default function Billing() {
                   <b>{money(data.closing[k] ?? 0)}</b>
                 </div>
               ))}
+              <DrawerPanel
+                key={
+                  data.day +
+                  ":" +
+                  data.drawer.entries.length +
+                  ":" +
+                  data.drawer.expected
+                }
+                data={data}
+                busy={busy}
+                update={update}
+              />
               <h3>Billing register</h3>
               <p>
                 Gross {money(data.gross)} · Credits {money(data.credits)} · Net{" "}

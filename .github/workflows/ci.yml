@@ -22,6 +22,7 @@ jobs:
       - run: uv sync --locked
       - run: pnpm infra
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/subscriptions.sql
+      - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart < tests/payment_coverage.sql
       - run: pnpm verify
       - if: always()
         run: docker compose down

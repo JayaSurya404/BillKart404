@@ -70,6 +70,16 @@ class Turn(Input):
     stage: Literal["serving", "skipped", "done", "waiting"]
 
 
+class Drawer(Input):
+    action: Literal["drawer"]
+    request: UUID
+    day: date
+    revision: int = Field(ge=0, strict=True)
+    kind: Literal["float", "in", "out", "deposit", "count"]
+    amount: int = Field(strict=True, ge=0, le=99999999999)
+    expected: int = Field(strict=True)
+
+
 class View(Input):
     action: Literal["view"]
     day: date | None = Field(default=None, ge=date(2000, 1, 1), le=date(2199, 12, 31))
@@ -307,8 +317,8 @@ async def register(s, body, ctx) -> dict:
     now = datetime.now(IST)
     if isinstance(body, (Sale, Credit)):
         return await issue(db, s, key, body, now)
-    if isinstance(body, View):
-        if body.number:
+    if isinstance(body, (View, Drawer)):
+        if isinstance(body, View) and body.number:
             return await document(db, s, key, body.number)
         day = body.day or now.date()
         start = datetime.combine(day, datetime.min.time(), IST)
@@ -336,7 +346,61 @@ async def register(s, body, ctx) -> dict:
                 gross += d["total"]
             tax += sign * d["tax"]
             closing[d["payment"]] = closing.get(d["payment"], 0) + sign * d["total"]
+        history = await db.fetch(
+            """SELECT request,seq,kind,recorded,amount,expected FROM identity.drawer_entries
+            WHERE shop_id=$1 AND day=$2 ORDER BY seq DESC""",
+            s,
+            day,
+        )
+        expected = closing.get("cash", 0) + sum(
+            row["amount"] if row["kind"] in ("float", "in") else -row["amount"]
+            for row in history
+            if row["kind"] != "count"
+        )
+        if isinstance(body, Drawer):
+            previous = next((r for r in history if r["request"] == body.request), None)
+            if previous:
+                ensure(
+                    (
+                        previous["seq"],
+                        previous["kind"],
+                        previous["amount"],
+                        previous["expected"],
+                    )
+                    == (body.revision + 1, body.kind, body.amount, body.expected)
+                )
+                return {"ok": True}
+            ensure(
+                day == now.date()
+                and body.revision == len(history)
+                and body.expected == expected
+            )
+            ensure(body.amount > 0 or body.kind == "count")
+            ensure(body.kind != "float" or not history)
+            ensure(body.kind not in ("out", "deposit") or body.amount <= expected)
+            await db.execute(
+                """INSERT INTO identity.drawer_entries(shop_id,request,day,seq,kind,amount,expected)
+                VALUES($1,$2,$3,$4,$5,$6,$7)""",
+                s,
+                body.request,
+                day,
+                len(history) + 1,
+                body.kind,
+                body.amount,
+                expected,
+            )
+            await db.execute(
+                "SELECT identity.billing_log($1,$2)",
+                s,
+                f"drawer:{body.kind}:{body.request}",
+            )
+            return {"ok": True}
         return {
+            "drawer": {
+                "expected": expected,
+                "today": day == now.date(),
+                "entries": [dict(row) for row in history],
+            },
             "items": list((await catalog(db, s)).values()),
             "day": day,
             "docs": [dict(d) for d in docs],
@@ -394,7 +458,7 @@ async def register(s, body, ctx) -> dict:
 @router.post("/billing")
 async def billing(
     shop_id: UUID,
-    body: View | Sale | Credit | Adjust | Setup | Turn,
+    body: View | Drawer | Sale | Credit | Adjust | Setup | Turn,
     request: Request,
     ctx=shop_context,
 ):

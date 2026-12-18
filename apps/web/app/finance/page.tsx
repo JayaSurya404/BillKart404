@@ -7,7 +7,7 @@ import "./finance.css";
 
 type Order = {
   reference: string;
-  method: "cash" | "upi";
+  method: "cash" | "upi" | "card" | "external_upi" | "external_card";
   total: number;
   received_at: string | null;
   cancelled: boolean;
@@ -28,6 +28,9 @@ type Report = {
   fees: number;
   cash: number;
   upi: number;
+  card: number;
+  external_card: number;
+  external_upi: number;
   refunds: number;
   settled: number;
   alerts: number;
@@ -65,7 +68,14 @@ const endpoint = (action: string) =>
   encodeURIComponent(new URLSearchParams(location.search).get("shop") ?? "");
 const balance = (row: Order) => row.total - row.refunded - row.reserved;
 const describe = (value: string) => value.replaceAll("_", " ");
-const label = (o: Order) => (o.method === "cash" ? "Cash" : "UPI · Test");
+const label = (o: Order) =>
+  ({
+    cash: "Cash",
+    upi: o.received_at ? "UPI · Test" : "Razorpay · Test",
+    card: "Card · Test",
+    external_card: "External card · Staff recorded",
+    external_upi: "External UPI · Staff recorded",
+  })[o.method];
 
 export default function Finance() {
   const [data, setData] = useState<Report>();
@@ -201,6 +211,9 @@ export default function Finance() {
               ["Refunded", data.refunds],
               ["Net cash", data.cash],
               ["Test UPI before fees", data.upi],
+              ["Test card before fees", data.card],
+              ["External UPI", data.external_upi],
+              ["External card", data.external_card],
               ["Gateway fees", data.fees],
             ].map(([title, value]) => (
               <div key={title}>
@@ -260,12 +273,13 @@ export default function Finance() {
                   {o.issue && (
                     <strong className="attention">{describe(o.issue)}</strong>
                   )}
-                  {o.method === "upi" && o.fee !== null && (
-                    <small>
-                      Fee {money(o.fee)} including tax {money(o.tax ?? 0)} ·
-                      Settled {money(o.settled)}
-                    </small>
-                  )}
+                  {(o.method === "upi" || o.method === "card") &&
+                    o.fee !== null && (
+                      <small>
+                        Fee {money(o.fee)} including tax {money(o.tax ?? 0)} ·
+                        Settled {money(o.settled)}
+                      </small>
+                    )}
                 </div>
                 <div>
                   <b>{money(o.total)}</b>
@@ -280,7 +294,8 @@ export default function Finance() {
                   !o.reserved &&
                   balance(o) > 0 &&
                   (o.method === "cash" ||
-                    (data.sandbox &&
+                    ((o.method === "upi" || o.method === "card") &&
+                      data.sandbox &&
                       (!o.issue ||
                         ["refund_failed", "settlement_pending"].includes(
                           o.issue,

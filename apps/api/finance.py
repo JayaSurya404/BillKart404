@@ -27,7 +27,7 @@ class Refund(BaseModel):
     request_id: UUID
     amount: int = Field(strict=True, ge=1, le=999999999999)
     balance: int = Field(strict=True, ge=1, le=999999999999)
-    method: Literal["cash", "upi"]
+    method: Literal["cash", "upi", "card"]
     reason: Literal["return", "duplicate", "service", "cancelled"]
     cash_returned: bool = Field(strict=True)
 
@@ -72,7 +72,9 @@ async def refund(shop_id: UUID, body: Refund, request: Request, ctx=shop_context
     if body.cash_returned != (body.method == "cash") or body.amount > body.balance:
         raise HTTPException(422, "Check amount and tender")
     cfg = request.app.state.settings
-    if body.method == "upi" and (not enabled(cfg) or shop_id != cfg.razorpay_shop_id):
+    if body.method in ("upi", "card") and (
+        not enabled(cfg) or shop_id != cfg.razorpay_shop_id
+    ):
         raise HTTPException(409, "Test gateway unavailable")
     return await reserve(ctx[0], shop_id, body)
 
@@ -198,7 +200,7 @@ async def reconcile_one(state, j):
         if (
             p.get("id") != pid
             or p.get("order_id") != j["order"]
-            or p.get("method") != "upi"
+            or p.get("method") != j["method"]
             or p.get("amount") != j["total"]
             or p.get("currency") != "INR"
             or p.get("status") not in {"captured", "refunded"}

@@ -322,6 +322,9 @@ class Submission(BaseModel):
 
 
 class Counter(BaseModel):
+    external: Literal["external_upi", "external_card"] | None = None
+    expected: int | None = Field(default=None, strict=True, ge=1, le=999999999999)
+
     model_config = ConfigDict(extra="forbid")
     reference: str = Field(pattern="^[0-9A-F]{10}$")
     tender: int | None = Field(default=None, strict=True, ge=1, le=999999999999)
@@ -451,9 +454,25 @@ async def assisted(shop_id: UUID, body: Assisted, ctx=shop_context):
 
 @router.post("/v1/shops/counter")
 async def counter(shop_id: UUID, body: Counter, ctx=shop_context):
-    data = await ctx[0].fetchval(
-        "SELECT identity.cash_counter($1,$2,$3)", shop_id, body.reference, body.tender
-    )
+    if body.external:
+        if body.tender is not None or body.expected is None:
+            raise HTTPException(422, "Confirm the exact external amount without cash")
+        data = await ctx[0].fetchval(
+            "SELECT identity.external_counter($1,$2,$3,$4)",
+            shop_id,
+            body.reference,
+            body.external,
+            body.expected,
+        )
+    else:
+        if body.expected is not None:
+            raise HTTPException(422, "External method required")
+        data = await ctx[0].fetchval(
+            "SELECT identity.cash_counter($1,$2,$3)",
+            shop_id,
+            body.reference,
+            body.tender,
+        )
     if not data:
         raise HTTPException(404, "Reference unavailable")
     result = json.loads(data)

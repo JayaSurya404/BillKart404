@@ -15,6 +15,7 @@ async function handle(req: NextRequest) {
     "counter-qr",
     "checkout",
     "counter",
+    "switch-cash",
     "assisted",
     "upi",
     "crm",

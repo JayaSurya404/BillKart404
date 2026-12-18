@@ -162,3 +162,35 @@
     padding: 0;
   }
 }
+
+.billing .drawerPanel {
+  margin-block: 1.5rem;
+  padding: 1rem;
+  border: 1px solid #b5cfc4;
+  border-radius: 16px;
+  background: #f5faf7;
+  color: #16392e;
+}
+.billing .drawerPanel form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.8rem;
+  margin-block: 1rem;
+}
+.billing .drawerPanel label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  flex: 1 1 11rem;
+}
+.billing .drawerPanel input,
+.billing .drawerPanel select {
+  width: 100%;
+  min-width: 0;
+}
+@media print {
+  .billing .drawerPanel form {
+    display: none;
+  }
+}

@@ -212,9 +212,13 @@ try {
     await fallback.route("**/*?action=watch", (route) => route.abort());
     await fallback.goto(page.url());
     await fallback.getByText(/Unpaid · pay at counter/).waitFor();
+    const external = process.env.BILLKART_EXTERNAL_TEST === "1";
+    const settle = external
+      ? "identity.external_counter(shop_id,reference,'external_card',total)"
+      : "identity.cash_counter(shop_id,reference,total)";
     fixture(`INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES('${shop}',''::bytea,'00:00');
       INSERT INTO identity.memberships VALUES('${shop}','${shop}','owner');
-      SELECT identity.cash_counter(shop_id,reference,total) IS NOT NULL FROM identity.cash_orders WHERE shop_id='${shop}'`);
+      SELECT ${settle} IS NOT NULL FROM identity.cash_orders WHERE shop_id='${shop}'`);
     const stage = (value) =>
       fixture(
         `SELECT identity.kitchen(shop_id,reference,'${value}') IS NOT NULL FROM identity.cash_orders WHERE shop_id='${shop}'`,
@@ -222,6 +226,12 @@ try {
     const token = (p, label, timeout = 4500) =>
       p.locator(".paidToken").filter({ hasText: label }).waitFor({ timeout });
     await token(page, "In queue");
+    if (external) {
+      await page
+        .getByText("Card · Recorded at counter", { exact: true })
+        .waitFor();
+      assert.equal(await page.getByText(/Tender|Change|Verified/).count(), 0);
+    }
     await page
       .getByText("Save this visit? (optional)", { exact: true })
       .click();

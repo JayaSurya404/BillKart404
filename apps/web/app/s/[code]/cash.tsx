@@ -4,7 +4,7 @@ import { Visit } from "../../visit";
 import { Upi } from "./upi";
 export type Receipt = {
   returned: number;
-  method: "cash" | "upi";
+  method: "cash" | "upi" | "card" | "external_upi" | "external_card";
   gateway: "creating" | "review" | "pending" | "captured" | "failed" | null;
   source: "qr" | "staff";
   day: string | null;
@@ -292,50 +292,62 @@ export function useCash(
       {receipt && (
         <>
           <h2>
-            {receipt.method === "upi"
-              ? (ta ? "UPI சோதனை · " : "Test UPI · ") +
-                (paid
+            {receipt.method === "external_card" ||
+            receipt.method === "external_upi"
+              ? (receipt.method === "external_card"
                   ? ta
-                    ? "சரிபார்க்கப்பட்டது"
-                    : "Verified"
-                  : receipt.gateway === "review"
+                    ? "கார்டு"
+                    : "Card"
+                  : "UPI") +
+                (ta ? " · கவுண்டரில் பதிவு செய்யப்பட்டது" : " · Recorded at counter")
+              : receipt.method === "upi" || receipt.method === "card"
+                ? (paid
+                    ? receipt.method === "card"
+                      ? "Test card · "
+                      : "Test UPI · "
+                    : "Razorpay · ") +
+                  (paid
                     ? ta
-                      ? "கவுண்டரை அணுகவும்"
-                      : "Requires review"
+                      ? "சரிபார்க்கப்பட்டது"
+                      : "Verified"
+                    : receipt.gateway === "review"
+                      ? ta
+                        ? "கவுண்டரை அணுகவும்"
+                        : "Requires review"
+                      : expired
+                        ? ta
+                          ? "காலாவதியானது"
+                          : "Expired"
+                        : receipt.gateway === "failed"
+                          ? ta
+                            ? "தோல்வி"
+                            : "Failed"
+                          : ta
+                            ? "சரிபார்க்கப்படுகிறது"
+                            : "Awaiting verification")
+                : receipt.cancelled
+                  ? paid
+                    ? ta
+                      ? receipt.returned >= receipt.total
+                        ? "ரத்து செய்யப்பட்டது · பணம் திருப்பப்பட்டது"
+                        : "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
+                      : receipt.returned >= receipt.total
+                        ? "Cancelled · cash returned"
+                        : "Cancelled · check cash return at counter"
+                    : ta
+                      ? "ரத்து செய்யப்பட்டது · செலுத்த வேண்டாம்"
+                      : "Cancelled · no payment due"
+                  : paid
+                    ? ta
+                      ? "பணம் பெறப்பட்டது"
+                      : "Cash received"
                     : expired
                       ? ta
                         ? "காலாவதியானது"
-                        : "Expired"
-                      : receipt.gateway === "failed"
-                        ? ta
-                          ? "தோல்வி"
-                          : "Failed"
-                        : ta
-                          ? "சரிபார்க்கப்படுகிறது"
-                          : "Awaiting verification")
-              : receipt.cancelled
-                ? paid
-                  ? ta
-                    ? receipt.returned >= receipt.total
-                      ? "ரத்து செய்யப்பட்டது · பணம் திருப்பப்பட்டது"
-                      : "ரத்து செய்யப்பட்டது · பணம் திரும்பப் பெற கவுண்டரை அணுகவும்"
-                    : receipt.returned >= receipt.total
-                      ? "Cancelled · cash returned"
-                      : "Cancelled · check cash return at counter"
-                  : ta
-                    ? "ரத்து செய்யப்பட்டது · செலுத்த வேண்டாம்"
-                    : "Cancelled · no payment due"
-                : paid
-                  ? ta
-                    ? "பணம் பெறப்பட்டது"
-                    : "Cash received"
-                  : expired
-                    ? ta
-                      ? "காலாவதியானது"
-                      : "Expired · unpaid"
-                    : ta
-                      ? "பணம் செலுத்தவில்லை"
-                      : "Unpaid · pay at counter"}
+                        : "Expired · unpaid"
+                      : ta
+                        ? "பணம் செலுத்தவில்லை"
+                        : "Unpaid · pay at counter"}
           </h2>
           {paid && receipt.token && (
             <div className="paidToken">
@@ -405,13 +417,13 @@ export function useCash(
                 refresh={() => void send()}
               />
             )}
-          {receipt.method === "upi" ? (
+          {receipt.method !== "cash" ? (
             <p>
               {paid
                 ? receipt.day
                 : ta
                   ? "ரொக்கமாகச் செலுத்த வேண்டாம்."
-                  : "Do not pay cash for this order."}
+                  : "Do not pay again at the counter."}
             </p>
           ) : paid ? (
             <div>
@@ -423,8 +435,8 @@ export function useCash(
             !receipt.cancelled && (
               <div>
                 {ta
-                  ? "கவுண்டரில் காட்டவும். கடைசி நேரம்"
-                  : "Show this reference before"}{" "}
+                  ? "ரொக்கம், UPI அல்லது கார்டு மூலம் கவுண்டரில் செலுத்தலாம். கடைசி நேரம்"
+                  : "Pay with cash, external UPI or card at the counter. Show this reference before"}{" "}
                 {new Date(receipt.expires).toLocaleTimeString("en-IN", {
                   timeZone: "Asia/Kolkata",
                 })}{" "}
