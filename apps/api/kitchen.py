@@ -204,13 +204,12 @@ async def live(ws: WebSocket):
         async with asyncio.timeout(240):
             while True:
                 try:
-                    await asyncio.wait_for(signal.wait(), 15)
+                    refresh = await asyncio.wait_for(signal.wait(), 15)
                 except TimeoutError:
-                    await ws.send_text("ping")
-                    continue
+                    refresh = False
                 signal.clear()
                 if uid == "guest":
-                    await ws.send_text("refresh")
+                    await ws.send_text("refresh" if refresh else "ping")
                     await asyncio.sleep(0.35)
                     continue
                 async with state.identity.acquire(timeout=3) as db, db.transaction():
@@ -225,7 +224,7 @@ async def live(ws: WebSocket):
                 if not allowed:
                     await ws.close(code=1008)
                     return
-                await ws.send_text("refresh")
+                await ws.send_text("refresh" if refresh else "ping")
                 await asyncio.sleep(0.35)
     except (RedisError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError):
         await ws.close(code=1012)

@@ -6,7 +6,7 @@ The shop ID is stable across retries of a new form. Server-side identity comes f
 
 Each shop has one daily opening interval on selected opening days, interpreted in India time. An earlier closing time crosses midnight. Status is evaluated on load and save. Reset time and menu language are preferences for later phases. GSTIN format checks do not establish tax status. Payment verification starts at not_started. No KYC, live orders or settlements happen here.
 
-Invite codes are valid once for 24 hours. Share privately with the intended address. A separate authenticated account with that verified email accepts the code. Existing roles cannot be overwritten by an invite. No messages are sent automatically. Staff revocation and production delivery require further work before rollout.
+Invite codes are valid once for 24 hours. Share privately with the intended address. A separate authenticated account with that verified email accepts the code. Existing roles cannot be overwritten by an invite. No messages are sent automatically. See [staff access removal](staff-access.md) for owner controls and verification. Production delivery remains open.
 
 ## Local checks
 

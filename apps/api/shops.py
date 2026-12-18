@@ -1,4 +1,5 @@
 import hashlib
+import json
 import re
 import secrets
 from datetime import UTC, datetime, timedelta, timezone
@@ -110,12 +111,14 @@ shop_context = Depends(context)
 @router.get("")
 async def shops(ctx=shop_context):
     db, _, cipher = ctx
-    rows = await db.fetch("""SELECT s.id,s.name,m.role,p.sealed,p.revision,p.verification
+    rows = await db.fetch("""SELECT s.id,s.name,m.role,m.access_id,p.sealed,p.revision,p.verification
         FROM identity.shops s JOIN identity.memberships m ON s.id=m.shop_id
         LEFT JOIN identity.settings p ON p.shop_id=s.id ORDER BY s.name,s.id""")
     result = []
     for row in rows:
         item = {"id": row["id"], "name": row["name"], "role": row["role"]}
+        if row["role"] != "owner":
+            item["staffRef"] = str(row["access_id"])[:8]
         data = row["sealed"]
         if data and row["role"] == "owner":
             shop = Shop.model_validate_json(
@@ -166,8 +169,14 @@ async def save(shop: Shop, ctx=shop_context):
 async def invite(body: Invite, ctx=shop_context):
     db, email, _ = ctx
     code = secrets.token_hex(16)
+    local, domain = body.email.lower().split("@")
+    hint = local[:2] + "•••@" + domain[:1] + "•••"
     if email.lower() == body.email.lower() or not await db.fetchval(
-        "SELECT identity.invite($1,$2,$3)", body.id, body.role, digest(code, body.email)
+        "SELECT identity.staff_invite($1,$2,$3,$4)",
+        body.id,
+        body.role,
+        digest(code, body.email),
+        hint,
     ):
         raise HTTPException(403, "Owner and separate staff account required")
     return {"code": code}
@@ -179,3 +188,32 @@ async def join(body: Join, ctx=shop_context):
     if not await db.fetchval("SELECT identity.join_shop($1)", digest(body.code, email)):
         raise HTTPException(403, "Invalid invitation or existing membership")
     return {"joined": True}
+
+
+class StaffQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    action: Literal["list"]
+
+
+class RemoveAccess(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    action: Literal["revoke", "cancel"]
+    access: UUID
+
+
+@router.post("/staff")
+async def staff_access(body: StaffQuery | RemoveAccess, ctx=shop_context):
+    db = ctx[0]
+    if isinstance(body, RemoveAccess) and not await db.fetchval(
+        "SELECT identity.staff_remove($1,$2,$3)",
+        body.id,
+        body.access,
+        body.action == "cancel",
+    ):
+        raise HTTPException(403, "Check ownership or refresh staff access")
+    rows = await db.fetchval("SELECT identity.staff_list($1)", body.id)
+    if rows is None:
+        raise HTTPException(403, "Owner required")
+    return json.loads(rows)

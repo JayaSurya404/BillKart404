@@ -39,6 +39,7 @@ const initial = {
 type Profile = typeof initial;
 type Entry = {
   id: string;
+  staffRef?: string;
   role: string;
   name: string;
   profile?: Profile;
@@ -65,12 +66,157 @@ async function call(data?: object, action = "") {
     );
   return res.json();
 }
+type Grant = {
+  id: string;
+  hint: string | null;
+  role: string;
+  pending: boolean;
+  expires: string | null;
+};
+
+function StaffList({
+  shop,
+  clearCode,
+}: {
+  shop: Entry;
+  clearCode: () => void;
+}) {
+  const [rows, setRows] = useState<Grant[]>();
+  const [revision, refresh] = useState(0);
+  const [status, notify] = useState("");
+  const [confirming, setConfirming] = useState<string>();
+  const [working, setWorking] = useState(false);
+  useEffect(() => {
+    let active = true;
+    call({ action: "list", id: shop.id }, "staff")
+      .then((items: Grant[]) => {
+        if (active) setRows(items);
+      })
+      .catch(() => {
+        if (active)
+          notify("Could not load staff. Check ownership and refresh.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [shop.id, revision]);
+
+  async function remove(row: Grant) {
+    if (working || confirming !== row.id) return;
+    setConfirming(undefined);
+    setWorking(true);
+    notify("");
+    try {
+      const result = await call(
+        {
+          action: row.pending ? "cancel" : "revoke",
+          id: shop.id,
+          access: row.id,
+        },
+        "staff",
+      );
+      setRows(result);
+      clearCode();
+      notify(row.pending ? "Invitation cancelled." : "Staff access removed.");
+    } catch {
+      setRows(undefined);
+      notify("Could not confirm the change. Refresh to check access.");
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <div className="staffList" aria-busy={working}>
+      <h3>Manage access</h3>
+      <p role="status">
+        {status ||
+          (!rows
+            ? "Loading staff…"
+            : rows.length === 0
+              ? "No staff or pending invites."
+              : "For active staff, check the reference under Your shops on their device.")}
+      </p>
+      {rows?.map((row) => (
+        <div className="staffRow" key={row.id}>
+          <strong>
+            {row.hint ?? "Staff"} · {row.role}
+          </strong>
+          <p>
+            {row.pending ? "Pending" : "Active"} ·{" "}
+            <code>{row.id.slice(0, 8)}</code>
+          </p>
+          {row.expires && (
+            <p>
+              Expires{" "}
+              {new Date(row.expires).toLocaleString("en-IN", {
+                dateStyle: "medium",
+                timeStyle: "short",
+                timeZone: "Asia/Kolkata",
+              })}{" "}
+              IST
+            </p>
+          )}
+          {confirming === row.id ? (
+            <div role="group" aria-label="Confirm staff change">
+              <p role="alert">
+                {row.pending
+                  ? "Cancel this invitation for " +
+                    shop.name +
+                    "? The code will stop working."
+                  : "Remove access to " +
+                    shop.name +
+                    "? This person will need a fresh invitation to return. Other shops are unaffected."}
+              </p>
+              <button type="button" onClick={() => setConfirming(undefined)}>
+                {row.pending ? "Keep invitation" : "Keep access"}
+              </button>
+              <button
+                type="button"
+                className="removeStaff"
+                onClick={() => remove(row)}
+              >
+                {row.pending ? "Confirm cancellation" : "Confirm removal"}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="removeStaff"
+              disabled={working}
+              onClick={() => {
+                notify("");
+                setConfirming(row.id);
+              }}
+            >
+              {row.pending ? "Cancel invitation" : "Remove access"}
+            </button>
+          )}
+        </div>
+      ))}
+      <button
+        type="button"
+        disabled={working || (!rows && !status)}
+        onClick={() => {
+          setRows(undefined);
+          setConfirming(undefined);
+          notify("");
+          refresh((v) => v + 1);
+        }}
+      >
+        Refresh staff
+      </button>
+    </div>
+  );
+}
+
 export default function Shops() {
   const [list, setList] = useState<Entry[]>();
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [code, setCode] = useState("");
+  const [inviteRevision, bumpInvites] = useState(0);
   const [dirty, setDirty] = useState(false);
   const current = list?.find((item) => item.id === form.id);
   function select(item?: Entry) {
@@ -111,6 +257,7 @@ export default function Shops() {
       if (action === "invite") {
         const result = await call({ ...fields, id: form.id }, "invite");
         setCode(result.code);
+        bumpInvites((v) => v + 1);
       } else {
         const result = await call(action ? fields : form, action);
         if (!action) setForm({ ...form, revision: result.revision });
@@ -194,6 +341,12 @@ export default function Shops() {
                   ) : (
                     <p key={item.id}>
                       {item.name} · {item.role}
+                      {item.staffRef && (
+                        <>
+                          <br />
+                          Staff reference <code>{item.staffRef}</code>
+                        </>
+                      )}
                     </p>
                   ),
                 )}
@@ -278,6 +431,13 @@ export default function Shops() {
                       </p>
                     )}
                   </form>
+                )}
+                {current?.profile && (
+                  <StaffList
+                    key={current.id + "-" + inviteRevision}
+                    shop={current}
+                    clearCode={() => setCode("")}
+                  />
                 )}
               </section>
               {current && (

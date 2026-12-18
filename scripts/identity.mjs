@@ -44,6 +44,7 @@ const sql = [
   "019_billing",
   "020_crm",
   "021_subscriptions",
+  "023_staff_access",
 ]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");

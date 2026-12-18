@@ -1,3 +1,25 @@
+.staffList,
+.staffRow {
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
+}
+.staffList h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.staffRow {
+  font-size: 14px;
+  margin-bottom: 16px;
+}
+.workspace .staffRow button.removeStaff {
+  color: #902d22;
+  border-color: #ebbbb4;
+  background: #fff7f5;
+}
+.workspace .staffRow button.removeStaff:hover {
+  background: #ffe9e5;
+}
 .merchant {
   padding-bottom: 80px;
 }
