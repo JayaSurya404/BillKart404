@@ -465,6 +465,12 @@ export default function Shops() {
                     href={"/subscription?shop=" + current.id}
                   >
                     Subscription
+                  </Link>{" "}
+                  <Link
+                    className="btn small"
+                    href={"/campaigns?shop=" + current.id}
+                  >
+                    WhatsApp campaigns
                   </Link>
                 </section>
               )}

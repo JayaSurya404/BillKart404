@@ -117,6 +117,7 @@ export function Plans({ admin }: { admin: boolean }) {
           {admin ? "Account" : "← Shops"}
         </Link>
       </header>
+      {admin && <Link href="/campaign-review">Campaign review</Link>}
       <small>{admin ? "Administrator" : "Shop owner"} · Test mode</small>
       <h1>{admin ? "Subscription plans" : "Subscription"}</h1>
       <p>

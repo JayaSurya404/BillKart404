@@ -20,6 +20,7 @@ async function handle(req: NextRequest) {
     "upi",
     "crm",
     "subscription",
+    "campaigns",
     "billing",
     "finance",
     "refund",
@@ -32,7 +33,10 @@ async function handle(req: NextRequest) {
   if (menu && !/^[a-f0-9-]{36}$/i.test(shop))
     return new Response(null, { status: 400, headers });
   if (
-    (!menu && !["", "invite", "join", "plans", "staff"].includes(action)) ||
+    (!menu &&
+      !["", "invite", "join", "plans", "staff", "campaign-review"].includes(
+        action,
+      )) ||
     (!post &&
       action &&
       action !== "menu" &&

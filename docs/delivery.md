@@ -17,7 +17,9 @@ Read alongside [the original roadmap](master-plan.md). Branch numbers reflect ac
 | 9 billing | [Owner register](phase-09-billing.md) covers gram sales, stock, SKU and barcode lookup, service tokens, local document templates, full credits and IST closing | Owner approved 7f2019f, [CI passed](https://github.com/JayaSurya404/BillKart404/actions/runs/49988472336). Carry forward accountant review, sample merchant workflows, scanner and PDF/print evidence. Carry forward extended tax scenarios, partial credits and physical drawer tests. |
 | 10 CRM | [Consent-based visits and privacy](phase-10-crm.md) includes masked profiles, self-service requests, count-only exports and retention checks | Owner approved b55958a, [CI passed](https://github.com/JayaSurya404/BillKart404/actions/runs/49992625239). Confirm retention, support and grievance contacts, approved staff roles and professional notice review. Phone verification and messaging remain unavailable. |
 | 11 subscriptions | [Plans, trials and entitlements](phase-11-subscriptions.md) with per-period credits and test-mode reconciliation | Sandbox activation, failed renewal, paid recovery, signed replay, credits and both cancellations verified. Owner approved. Carry forward unattended renewal, launch pricing, trial duration and business billing details. |
-| 12A–19 | Follow the original roadmap | Pending |
+| 12A transactional WhatsApp | Separate local worktree | Meta approval and end-to-end verification outstanding |
+| 12B promotional campaigns | [Local requests, review and credit controls](phase-12b-campaigns.md) | In progress. Verified consent intake, marketing approval, pricing, sender qualification, delivery, usage reconciliation and delivery analytics outstanding |
+| 13–19 | Follow the original roadmap | Pending |
 
 ## Recovery order
 

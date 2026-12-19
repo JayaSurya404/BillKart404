@@ -6,6 +6,7 @@ from uuid import UUID
 import asyncpg
 import httpx2
 from billing import router as billing_router
+from campaigns import router as campaign_router
 from crm import retention
 from crm import router as crm_router
 from fastapi import FastAPI, Response
@@ -123,6 +124,7 @@ app = FastAPI(title="BillKart development API", lifespan=lifespan)
 app.include_router(router)
 app.include_router(crm_router)
 app.include_router(subscription_router)
+app.include_router(campaign_router)
 app.include_router(billing_router)
 app.include_router(gateway_router)
 app.include_router(finance_router)
