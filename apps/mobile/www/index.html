@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; object-src 'none'; base-uri 'none'"
+    />
+    <title>BillKart Merchant</title>
+    <link rel="stylesheet" href="merchant.css" />
+    <script defer src="merchant.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="merchant-192.png" alt="" width="48" height="48" /> BillKart
+      </header>
+      <small>MERCHANT · DEVELOPMENT</small>
+      <h1>Your shop</h1>
+      <p>
+        Open your merchant workspace in the browser to manage orders, menus and
+        billing.
+      </p>
+      <button data-route="shops">Open shops <span>→</span></button>
+      <button data-route="account">Account &amp; sign-in <span>→</span></button>
+      <p role="status" id="status"></p>
+      <footer>
+        Local testing only · Requires a connection to the development computer.
+      </footer>
+    </main>
+  </body>
+</html>

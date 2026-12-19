@@ -3,6 +3,21 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --global pnpm@11.9.0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir apps/mobile sync
+      - working-directory: apps/mobile/android
+        run: JAVA_HOME="$JAVA_HOME_21_X64" bash gradlew --no-daemon :app:assembleDebug :app:bundleDebug :app:assembleRelease :app:bundleRelease
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20

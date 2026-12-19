@@ -20,7 +20,8 @@ Read alongside [the original roadmap](master-plan.md). Branch numbers reflect ac
 | 12A transactional WhatsApp | Separate local worktree | Meta approval and end-to-end verification outstanding |
 | 12B promotional campaigns | [Local requests, review and credit controls](phase-12b-campaigns.md) | In progress. Verified consent intake, marketing approval, pricing, sender qualification, delivery, usage reconciliation and delivery analytics outstanding |
 | 13 Super Admin | [Operations dashboard](phase-13-operations.md) with MFA, suspension, support and exception review, access audit and count exports | Confirm signed-in MFA flow, recovery and permissions before launch. No production authorization. |
-| 14–19 | Follow the original roadmap | Pending |
+| 14 mobile | [Merchant PWA and Capacitor development build](phase-14-mobile.md) | Release ID, HTTPS deployment, signed release, physical device login, notification credentials and delivery, Play review pending |
+| 15–19 | Follow the original roadmap | Pending |
 
 ## Recovery order
 

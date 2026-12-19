@@ -6,3 +6,5 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - '@types/react@19.3.4'
   - prettier@3.10.3
+overrides:
+  '@capacitor/cli>rimraf': '6.0.1'

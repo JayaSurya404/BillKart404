@@ -12,6 +12,9 @@ __pycache__/
 *.pem
 *.jks
 *.keystore
+google-services.json
+*.aab
+*.apk
 design-imports/
 coverage/
 playwright-report/

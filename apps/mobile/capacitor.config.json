@@ -1,0 +1,6 @@
+{
+  "appId": "in.billkart.merchant.dev",
+  "appName": "BillKart Merchant",
+  "webDir": "www",
+  "loggingBehavior": "none"
+}
