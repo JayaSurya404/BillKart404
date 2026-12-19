@@ -34,9 +34,15 @@ async function handle(req: NextRequest) {
     return new Response(null, { status: 400, headers });
   if (
     (!menu &&
-      !["", "invite", "join", "plans", "staff", "campaign-review"].includes(
-        action,
-      )) ||
+      ![
+        "",
+        "invite",
+        "join",
+        "plans",
+        "staff",
+        "campaign-review",
+        "operations",
+      ].includes(action)) ||
     (!post &&
       action &&
       action !== "menu" &&

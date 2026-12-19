@@ -40,6 +40,7 @@ export default function Page() {
       </p>
       {status === 200 && (
         <p>
+          <a href={web + "/operations"}>Platform dashboard</a> ·{" "}
           <a href={web + "/plans"}>Manage subscription plans</a>
         </p>
       )}

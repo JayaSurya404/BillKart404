@@ -10,6 +10,7 @@ from campaigns import router as campaign_router
 from crm import retention
 from crm import router as crm_router
 from fastapi import FastAPI, Response
+from fastapi.responses import JSONResponse
 from finance import router as finance_router
 from finance import run_finance
 from gateway import enabled, reconcile
@@ -18,6 +19,7 @@ from identity import router
 from kitchen import router as kitchen_router
 from kitchen import run_live
 from menu import router as menu_router
+from operations import router as operations_router
 from photos import router as photo_router
 from public_menu import router as public_router
 from pydantic import Field, SecretStr
@@ -121,6 +123,20 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
+
+
+@app.exception_handler(asyncpg.CheckViolationError)
+async def sale_conflict(request, exc):
+    if exc.constraint_name != "shop_suspended":
+        raise exc
+    return JSONResponse(
+        {"detail": "Shop suspended"},
+        status_code=409,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+app.include_router(operations_router)
 app.include_router(router)
 app.include_router(crm_router)
 app.include_router(subscription_router)
