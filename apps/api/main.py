@@ -178,6 +178,12 @@ async def invalid_input(request, exc):
 
 @app.exception_handler(asyncpg.CheckViolationError)
 async def sale_conflict(request, exc):
+    if exc.constraint_name == "pilot_closed":
+        return JSONResponse(
+            {"detail": "New sales unavailable"},
+            status_code=409,
+            headers={"Cache-Control": "no-store"},
+        )
     if exc.constraint_name != "shop_suspended":
         raise exc
     return JSONResponse(

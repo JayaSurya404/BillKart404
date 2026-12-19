@@ -16,6 +16,12 @@ try {
       .filter({ hasText: "Sign in as" })
       .waitFor({ timeout: 5000 });
     assert.equal(await page.locator("form").count(), 0);
+    assert.equal(
+      await page
+        .getByRole("button", { name: /Activate pilot|Pause pilot sales/ })
+        .count(),
+      0,
+    );
     assert(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,

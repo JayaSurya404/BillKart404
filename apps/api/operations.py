@@ -14,8 +14,18 @@ router = APIRouter()
 
 class Operation(Strict):
     action: Literal[
-        "list", "approve", "suspend", "open", "close", "investigate", "clear", "export"
+        "list",
+        "approve",
+        "suspend",
+        "open",
+        "close",
+        "investigate",
+        "clear",
+        "export",
+        "pilot_activate",
+        "pilot_pause",
     ]
+    readiness_confirmed: bool = Field(default=False, strict=True)
     shop: UUID | None = None
     revision: int | None = Field(default=None, strict=True, ge=0, le=2147483646)
     search: str = Field(default="", max_length=80, pattern=r"^[^\x00]*$")
@@ -23,6 +33,8 @@ class Operation(Strict):
 
     @model_validator(mode="after")
     def target(self):
+        if self.readiness_confirmed != (self.action == "pilot_activate"):
+            raise ValueError("Confirm agreement, KYC, QR and training for activation")
         if self.action in ("list", "export"):
             if self.shop is not None or self.revision is not None:
                 raise ValueError("Unexpected target")
@@ -45,7 +57,7 @@ async def operations(body: Operation, request: Request, response: Response):
         )
         await throttle(request, db, "operations", 45)
         raw = await db.fetchval(
-            "SELECT identity.operations($1,$2,$3,$4,$5)",
+            "SELECT identity.pilot_operations($1,$2,$3,$4,$5)",
             body.action,
             body.shop,
             body.revision,

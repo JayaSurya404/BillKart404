@@ -24,7 +24,8 @@ Read alongside [the original roadmap](master-plan.md). Branch numbers reflect ac
 | 15 local sponsorships | [Direct text banners](phase-15-sponsorships.md) with approval, targeting, scheduling and aggregate reporting | Off by default. Await approved categories and copy, merchant agreements and signed-in review by separate administrators. No ad network integration. |
 | 16 infrastructure | [Terraform, API container, checks and protected rollout](phase-16-infrastructure.md) | No cloud deployment. Account, budget, DNS, credential and identity approvals, staging, managed restore, live alert delivery and rollback evidence outstanding. |
 | 17 resilience | [Local security, load and recovery evidence](phase-17-resilience.md) | Open until approved staging qualification, device checks, managed recovery and operational review. Independent review required before broad rollout. |
-| 18–19 | Follow the original roadmap | Pending |
+| 18 controlled merchant pilot | [Admission controls, onboarding and support](phase-18-pilot.md) | Local rehearsal only. Phase 17 gates, approved environment, signed-in MFA review, 3–5 merchants, agreements, KYC, devices, live provider qualification, settlement, refund, consent, feedback and defect closure remain open. |
+| 19 production launch | Follow the original roadmap | Pending |
 
 ## Recovery order
 

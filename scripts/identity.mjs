@@ -49,6 +49,7 @@ const sql = [
   "027_campaigns",
   "028_operations",
   "029_sponsorships",
+  "030_pilot",
 ]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");
@@ -73,7 +74,8 @@ const result = spawnSync(
       "\n\\set gateway_password " +
       gateway +
       "\n" +
-      sql,
+      sql +
+      "\nINSERT INTO identity.pilot_policy(mode) VALUES('local') ON CONFLICT DO NOTHING;",
     stdio: ["pipe", "inherit", "inherit"],
   },
 );

@@ -76,6 +76,7 @@ def restore():
         DO $$
         DECLARE s uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); ref text;
         BEGIN
+          INSERT INTO identity.pilot_policy(mode) VALUES('local');
           INSERT INTO identity.shops VALUES(s,'restore drill');
           INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES(s,'test','00:00');
           INSERT INTO identity.memberships VALUES(s,u,'cashier');

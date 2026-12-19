@@ -10,6 +10,15 @@ type Shop = {
   state: string;
   revision: number;
   members: number;
+  pilot: null | {
+    active: boolean;
+    started: string;
+    orders: number;
+    paid: number;
+    gateway: number;
+    gross: number;
+    refunded: number;
+  };
   support: boolean;
   finance: boolean;
   access: string;
@@ -27,6 +36,8 @@ type Report = {
   rows: Shop[];
   more: boolean;
   can_export: boolean;
+  pilot_mode: "local" | "closed" | "pilot";
+  pilot_count: number;
 };
 const labels: Record<string, string> = {
   shops: "All shops",
@@ -55,6 +66,7 @@ async function load(
       offset,
       shop: shop?.id,
       revision: shop?.revision,
+      readiness_confirmed: action === "pilot_activate",
     }),
     cache: "no-store",
     signal,
@@ -64,7 +76,7 @@ async function load(
       [401, 403].includes(r.status)
         ? "Sign in as an administrator with MFA and check permissions."
         : r.status === 409
-          ? "Another administrator changed this shop. Refresh to review."
+          ? "Refresh and check approval, owner, finance review and pilot capacity."
           : r.status === 429
             ? "Too many requests. Try again shortly."
             : "Dashboard unavailable. Refresh before retrying.",
@@ -87,11 +99,15 @@ export default function Operations() {
     if (
       shop &&
       !confirm(
-        (action === "suspend"
-          ? "Suspend new sales and stop all pending promotions for "
-          : action === "approve"
-            ? "Enable sales and approve "
-            : action + " review for ") +
+        (action === "pilot_activate"
+          ? "I confirm the merchant agreement, KYC, physical QR check and staff training are complete. Activate pilot sales for "
+          : action === "pilot_pause"
+            ? "Stop new orders and bills while keeping existing orders available for "
+            : action === "suspend"
+              ? "Suspend new sales and stop all pending promotions for "
+              : action === "approve"
+                ? "Approve shop review for "
+                : action + " review for ") +
           shop.name +
           " (" +
           shop.id +
@@ -182,6 +198,13 @@ export default function Operations() {
         {data && (
           <>
             <small>API, PostgreSQL and Redis responded · {updated}</small>
+            <p>
+              {data.pilot_mode === "pilot"
+                ? `Merchant pilot · ${data.pilot_count} of 5 shops active. Only active, approved shops can take new sales.`
+                : data.pilot_mode === "local"
+                  ? "Local development · Pilot restrictions are off."
+                  : "Intake closed · New orders and bills are paused."}
+            </p>
             <div className="crStats">
               {Object.entries(labels).map(([key, label]) => (
                 <section key={key}>
@@ -234,6 +257,24 @@ export default function Operations() {
                       Flags · Gateway {x.gateway_flags} · Books {x.book_flags} ·
                       Payout {x.payout_flags} · Refund {x.refund_flags}
                     </p>
+                    {x.pilot && (
+                      <section>
+                        <h3>
+                          Pilot · {x.pilot.active ? "Enrolled" : "Paused"}
+                        </h3>
+                        <small>
+                          Orders created since {time(x.pilot.started)}
+                        </small>
+                        <p>
+                          {x.pilot.orders} orders · {x.pilot.paid} paid ·{" "}
+                          {x.pilot.gateway} gateway captures
+                        </p>
+                        <p>
+                          Gross ₹{(x.pilot.gross / 100).toFixed(2)} · Processed
+                          refunds ₹{(x.pilot.refunded / 100).toFixed(2)}
+                        </p>
+                      </section>
+                    )}
                     <details>
                       <summary>Recent CRM access</summary>
                       {x.activity?.map((e, i) => (
@@ -258,6 +299,23 @@ export default function Operations() {
                           ? "Close finance review"
                           : "Start finance review"}
                       </button>
+                      {data.pilot_mode === "pilot" &&
+                        x.state === "approved" &&
+                        (x.pilot?.active ? (
+                          <button
+                            className="danger"
+                            onClick={() => run("pilot_pause", x)}
+                          >
+                            Pause pilot sales
+                          </button>
+                        ) : (
+                          <button
+                            disabled={data.pilot_count >= 5 || x.finance}
+                            onClick={() => run("pilot_activate", x)}
+                          >
+                            Activate pilot
+                          </button>
+                        ))}
                       {x.state !== "approved" && (
                         <button onClick={() => run("approve", x)}>
                           {x.state === "suspended" ? "Reinstate" : "Approve"}

@@ -43,6 +43,16 @@ def test_no_implicit_access():
             assert client.get(path).status_code == 401
 
 
+def test_pilot_activation_requires_confirmation_and_sign_in():
+    body = {"action": "pilot_activate", "shop": str(uuid4()), "revision": 1}
+    with TestClient(app) as client:
+        for confirmation in (False, "yes", 1, None):
+            body["readiness_confirmed"] = confirmation
+            assert client.post("/v1/shops/operations", json=body).status_code == 422
+        body["readiness_confirmed"] = True
+        assert client.post("/v1/shops/operations", json=body).status_code == 401
+
+
 def test_invalid_fields_are_not_reflected():
     with TestClient(app) as client:
         result = client.post(
