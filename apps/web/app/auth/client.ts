@@ -3,8 +3,10 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
 // Only route handlers create clients. Browser JS never needs the session.
-export const origin = "http://127.0.0.1:3000";
-export const api = "http://127.0.0.1:8000";
+export const origin =
+  process.env.NEXT_PUBLIC_WEB_ORIGIN ?? "http://127.0.0.1:3000";
+export const api =
+  process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://127.0.0.1:8000";
 export const privateHeaders = {
   "Cache-Control": "private, no-store",
   "Referrer-Policy": "no-referrer",

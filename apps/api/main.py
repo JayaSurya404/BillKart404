@@ -1,6 +1,9 @@
 import asyncio
+import re
+import ssl
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Literal
 from uuid import UUID
 
 import asyncpg
@@ -22,7 +25,7 @@ from menu import router as menu_router
 from operations import router as operations_router
 from photos import router as photo_router
 from public_menu import router as public_router
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
 from shops import router as shop_router
@@ -33,15 +36,43 @@ from subscriptions import run_subscriptions
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env", "apps/api/.env"), extra="ignore"
+        env_file=(".env", "apps/api/.env"), extra="ignore", hide_input_in_errors=True
     )
     local_sponsors: bool = False
-    gateway_password: SecretStr
+    gateway_password: SecretStr = Field(min_length=32)
     razorpay_shop_id: UUID | None = None
     razorpay_key_id: str = ""
     razorpay_key_secret: SecretStr = SecretStr("")
     razorpay_webhook_secret: SecretStr = SecretStr("")
-    postgres_password: SecretStr = Field(min_length=24)
+    environment: Literal["local", "staging", "production"] = "local"
+    web_origin: str = "http://127.0.0.1:3000"
+    postgres_host: str = "127.0.0.1"
+    redis_host: str = "127.0.0.1"
+    redis_user: str | None = None
+    # Read only by local administration tests. Never create a privileged API pool.
+    postgres_password: SecretStr = SecretStr("")
+
+    @model_validator(mode="after")
+    def deployment(self):
+        if self.environment != "local":
+            if (
+                not re.fullmatch(r"https://[a-z0-9.-]+", self.web_origin)
+                or not self.supabase_url
+                or not self.supabase_publishable_key
+                or not self.redis_user
+                or self.postgres_password.get_secret_value()
+            ):
+                raise ValueError(
+                    "Require HTTPS, Supabase and restricted database credentials"
+                )
+            if not self.postgres_host.endswith(
+                ".rds.amazonaws.com"
+            ) or not self.redis_host.endswith(".cache.amazonaws.com"):
+                raise ValueError("Require managed database and cache endpoints")
+            if not re.fullmatch("[a-fA-F0-9]{64}", self.shop_key.get_secret_value()):
+                raise ValueError("Invalid shop encryption configuration")
+        return self
+
     redis_password: SecretStr = Field(min_length=24)
     identity_password: SecretStr = Field(min_length=32)
     shop_key: SecretStr = Field(min_length=64, max_length=64)
@@ -58,20 +89,12 @@ class Settings(BaseSettings):
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = Settings()  # pyright: ignore[reportCallIssue] - loaded from the environment
+    managed = settings.environment != "local"
+    tls = ssl.create_default_context(cafile="/app/rds.pem") if managed else False
     async with (
         asyncpg.create_pool(
-            host="127.0.0.1",
-            port=settings.postgres_port,
-            database="billkart",
-            user="billkart",
-            password=settings.postgres_password.get_secret_value(),
-            min_size=0,
-            max_size=4,
-            timeout=2,
-            command_timeout=2,
-        ) as pool,
-        asyncpg.create_pool(
-            host="127.0.0.1",
+            host=settings.postgres_host,
+            ssl=tls,
             port=settings.postgres_port,
             database="billkart",
             user="bk_identity",
@@ -82,7 +105,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             command_timeout=3,
         ) as identity,
         asyncpg.create_pool(
-            host="127.0.0.1",
+            host=settings.postgres_host,
+            ssl=tls,
             port=settings.postgres_port,
             database="billkart",
             user="bk_identity",
@@ -93,7 +117,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             command_timeout=1,
         ) as sponsor_pool,
         asyncpg.create_pool(
-            host="127.0.0.1",
+            host=settings.postgres_host,
+            ssl=tls,
             port=settings.postgres_port,
             database="billkart",
             user="bk_gateway",
@@ -105,7 +130,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ) as gateway,
         httpx2.AsyncClient(timeout=6, follow_redirects=False) as http,
         Redis(
-            host="127.0.0.1",
+            host=settings.redis_host,
+            ssl=managed,
+            username=settings.redis_user,
             port=settings.redis_port,
             password=settings.redis_password.get_secret_value(),
             max_connections=12,
@@ -113,7 +140,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             socket_timeout=1,
         ) as cache,
     ):
-        app.state.pool = pool
         app.state.sponsor_pool = sponsor_pool
         app.state.identity = identity
         app.state.http = http
@@ -174,12 +200,18 @@ async def live():
 @app.get("/health/ready")
 async def ready(response: Response):
     response.headers["Cache-Control"] = "no-store"
-    db, cache = await asyncio.gather(
-        asyncio.wait_for(app.state.pool.fetchval("SELECT 1"), timeout=3),
+    db, gateway, cache = await asyncio.gather(
+        asyncio.wait_for(
+            app.state.identity.fetchval(
+                "SELECT to_regprocedure('identity.placement(uuid,uuid,text,uuid)') IS NOT NULL"
+            ),
+            timeout=3,
+        ),
+        asyncio.wait_for(app.state.gateway.fetchval("SELECT 1"), timeout=3),
         asyncio.wait_for(app.state.cache.ping(), timeout=3),
         return_exceptions=True,
     )
-    checks = {"postgres": db == 1, "redis": cache is True}
+    checks = {"postgres": db is True and gateway == 1, "redis": cache is True}
     if not all(checks.values()):
         response.status_code = 503
     return checks

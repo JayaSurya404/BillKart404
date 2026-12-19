@@ -22,7 +22,8 @@ Read alongside [the original roadmap](master-plan.md). Branch numbers reflect ac
 | 13 Super Admin | [Operations dashboard](phase-13-operations.md) with MFA, suspension, support and exception review, access audit and count exports | Confirm signed-in MFA flow, recovery and permissions before launch. No production authorization. |
 | 14 mobile | [Merchant PWA and Capacitor development build](phase-14-mobile.md) | Release ID, HTTPS deployment, signed release, physical device login, notification credentials and delivery, Play review pending |
 | 15 local sponsorships | [Direct text banners](phase-15-sponsorships.md) with approval, targeting, scheduling and aggregate reporting | Off by default. Await approved categories and copy, merchant agreements and signed-in review by separate administrators. No ad network integration. |
-| 16–19 | Follow the original roadmap | Pending |
+| 16 infrastructure | [Terraform, API container, checks and protected rollout](phase-16-infrastructure.md) | No cloud deployment. Account, budget, DNS, credential and identity approvals, staging, managed restore, live alert delivery and rollback evidence outstanding. |
+| 17–19 | Follow the original roadmap | Pending |
 
 ## Recovery order
 

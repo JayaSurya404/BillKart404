@@ -1,0 +1,8 @@
+**
+!pyproject.toml
+!uv.lock
+!apps/
+!apps/api/
+!apps/api/*.py
+apps/api/test_*.py
+apps/api/webhook_ingress.py

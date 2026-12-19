@@ -1,0 +1,238 @@
+"""Exercise a disposable local database restore and a loopback TLS container rollback."""
+
+import json
+import os
+import shutil
+import ssl
+import subprocess as sp
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from uuid import uuid4
+
+from dotenv import dotenv_values
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect
+
+
+def run(*args, **kwargs):
+    return sp.check_output(args, **kwargs).strip()
+
+
+def restore():
+    pg = ["docker", "compose", "exec", "-T", "postgres"]
+
+    def sql(db, query):
+        return run(
+            *pg,
+            "psql",
+            "-XAtq",
+            "-U",
+            "billkart",
+            "-d",
+            db,
+            "-v",
+            "ON_ERROR_STOP=1",
+            input=query.encode(),
+        )
+
+    # Only schema and a synthetic marker enter the drill.
+    suffix = uuid4().hex
+    source, target = "source_" + suffix, "restore_" + suffix
+    owned = []
+    try:
+        for name in [source, target]:
+            run(*pg, "createdb", "-U", "billkart", name)
+            owned.append(name)
+        schema = sp.check_output(
+            [
+                *pg,
+                "pg_dump",
+                "-U",
+                "billkart",
+                "--schema-only",
+                "-n",
+                "identity",
+                "billkart",
+            ]
+        )
+        run(
+            *pg,
+            "psql",
+            "-Xq",
+            "-U",
+            "billkart",
+            "-d",
+            source,
+            "-v",
+            "ON_ERROR_STOP=1",
+            input=schema,
+        )
+        sql(source, "INSERT INTO identity.shops(name) VALUES('restore drill')")
+        backup = sp.check_output([*pg, "pg_dump", "-U", "billkart", "-Fc", source])
+        run(
+            *pg,
+            "pg_restore",
+            "--exit-on-error",
+            "-U",
+            "billkart",
+            "-d",
+            target,
+            input=backup,
+        )
+        assert sql(target, "SELECT name FROM identity.shops") == b"restore drill"
+        assert (
+            sql(target, "SET ROLE bk_identity; SELECT count(*) FROM identity.shops")
+            == b"0"
+        )
+        assert (
+            sql(
+                target,
+                "SELECT to_regprocedure('identity.placement(uuid,uuid,text,uuid)') IS NOT NULL",
+            )
+            == b"t"
+        )
+        print("Schema, synthetic record and restricted access restored")
+    finally:
+        for db in reversed(owned):
+            run(*pg, "dropdb", "-U", "billkart", db)
+
+
+def container(tmp):
+    openssl = shutil.which("openssl") or "C:/Program Files/Git/usr/bin/openssl.exe"
+    run(
+        openssl,
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=localhost",
+        "-addext",
+        "subjectAltName=IP:127.0.0.1",
+        "-keyout",
+        "key.pem",
+        "-out",
+        "cert.pem",
+        cwd=tmp,
+        stderr=sp.DEVNULL,
+    )
+    # On Linux run with the test runner UID for the private TLS mount.
+    uid = os.getuid() if hasattr(os, "getuid") else 10001
+    context = ssl.create_default_context(cafile=str(Path(tmp) / "cert.pem"))
+    cfg = dotenv_values(".env")
+    names = ["IDENTITY_PASSWORD", "GATEWAY_PASSWORD", "SHOP_KEY", "REDIS_PASSWORD"]
+    env = dict(os.environ, **{n: cfg[n] for n in names})
+    db = run("docker", "compose", "ps", "-q", "postgres").decode()
+    network = next(
+        iter(
+            json.loads(
+                run(
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{json .NetworkSettings.Networks}}",
+                    db,
+                )
+            )
+        )
+    )
+    image = run(
+        "docker", "image", "inspect", "--format", "{{.Id}}", "billkart-phase16:local"
+    ).decode()
+    assert (
+        run("docker", "image", "inspect", "--format", "{{.Config.User}}", image)
+        == b"10001:10001"
+    )
+    for bad in (False, True, False):
+        cid = run(
+            "docker",
+            "run",
+            "-d",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--user",
+            str(uid or 10001),
+            "--network",
+            network,
+            "-p",
+            "127.0.0.1::8000",
+            "-v",
+            str(tmp) + ":/tls:ro",
+            *[item for n in names for item in ("-e", n)],
+            "-e",
+            "ENVIRONMENT=local",
+            "-e",
+            "POSTGRES_HOST=postgres",
+            "-e",
+            "POSTGRES_PORT=5432",
+            "-e",
+            "REDIS_HOST=redis",
+            "-e",
+            "REDIS_PORT=" + ("1" if bad else "6379"),
+            image,
+            "/app/.venv/bin/uvicorn",
+            "main:app",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            "8000",
+            "--no-access-log",
+            "--ssl-keyfile",
+            "/tls/key.pem",
+            "--ssl-certfile",
+            "/tls/cert.pem",
+            env=env,
+        ).decode()
+        try:
+            host = run("docker", "port", cid, "8000/tcp").decode()
+            for _ in range(40):
+                try:
+                    with urllib.request.urlopen(
+                        "https://" + host + "/health/ready", context=context, timeout=6
+                    ) as response:
+                        assert not bad and json.load(response) == {
+                            "postgres": True,
+                            "redis": True,
+                        }
+                    break
+                except urllib.error.HTTPError as e:
+                    assert bad and e.code == 503 and json.load(e)["redis"] is False
+                    break
+                except (urllib.error.URLError, OSError):
+                    time.sleep(0.5)
+            else:
+                raise AssertionError("Container did not respond")
+            if not bad:
+                with connect(
+                    "wss://" + host + "/v1/live",
+                    ssl=context,
+                    origin="http://127.0.0.1:3000",
+                    proxy=None,
+                    open_timeout=25,
+                ) as socket:
+                    socket.send("invalid")
+                    try:
+                        socket.recv(timeout=5)
+                    except ConnectionClosed as error:
+                        assert error.rcvd and error.rcvd.code == 1008
+                    else:
+                        raise AssertionError("Invalid ticket accepted")
+            print(
+                "Unhealthy candidate rejected"
+                if bad
+                else "HTTPS ready and WSS denied invalid ticket"
+            )
+        finally:
+            run("docker", "rm", "-f", cid)
+
+
+if __name__ == "__main__":
+    restore()
+    with tempfile.TemporaryDirectory() as tmp:
+        container(tmp)

@@ -12,6 +12,13 @@ __pycache__/
 *.pem
 *.jks
 *.keystore
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars
+*.tfbackend
+crash.log
+*.dump
 google-services.json
 *.aab
 *.apk

@@ -179,7 +179,7 @@ async def run_live(state):
 
 @router.websocket("/v1/live")
 async def live(ws: WebSocket):
-    if ws.headers.get("origin") != "http://127.0.0.1:3000":
+    if ws.headers.get("origin") != ws.app.state.settings.web_origin:
         await ws.close(code=1008)
         return
     await ws.accept()

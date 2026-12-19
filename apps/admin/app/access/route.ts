@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 
-const web = "http://127.0.0.1:3000";
+const web = process.env.NEXT_PUBLIC_WEB_ORIGIN ?? "http://127.0.0.1:3000";
 
 export async function GET() {
   // The two local applications share a loopback hostname. Forward only the

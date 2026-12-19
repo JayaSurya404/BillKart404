@@ -21,7 +21,12 @@ export function subscribe(
     try {
       const { ticket } = await issue();
       if (!active) return;
-      const ws = new WebSocket("ws://127.0.0.1:8000/v1/live");
+      const ws = new WebSocket(
+        (process.env.NEXT_PUBLIC_API_ORIGIN ?? "http://127.0.0.1:8000").replace(
+          /^http/,
+          "ws",
+        ) + "/v1/live",
+      );
       socket = ws;
       watchdog = window.setTimeout(() => ws.close(), 10000);
       ws.onopen = () => {

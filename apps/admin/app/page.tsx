@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-const web = "http://127.0.0.1:3000";
+const web = process.env.NEXT_PUBLIC_WEB_ORIGIN ?? "http://127.0.0.1:3000";
 export default function Page() {
   const [status, setStatus] = useState(0);
   useEffect(() => {

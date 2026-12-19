@@ -3,6 +3,20 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  infrastructure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.14.3
+      - run: terraform -chdir=infra/aws fmt -check
+      - run: terraform -chdir=infra/aws init -backend=false -input=false -lockfile=readonly
+      - run: terraform -chdir=infra/aws validate
+      - run: bash -n infra/release.sh
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -42,5 +56,7 @@ jobs:
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/operations.sql
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/sponsorships.sql
       - run: pnpm verify
+      - run: docker build -f infra/api.Dockerfile -t billkart-phase16:local .
+      - run: uv run --frozen python tests/infrastructure.py
       - if: always()
         run: docker compose down
