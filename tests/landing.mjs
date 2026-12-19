@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import { AxeBuilder } from "@axe-core/playwright";
 import assert from "node:assert/strict";
 
-const baseURL = "http://127.0.0.1:3108";
+const baseURL = "http://127.0.0.1:3000";
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   for (const width of [320, 390, 920, 1440]) {
@@ -17,7 +17,16 @@ try {
     page.on("request", (req) => {
       if (new URL(req.url()).origin !== baseURL) errors.push(req.url());
     });
-    for (const route of ["/", "/ta", "/privacy", "/terms"]) {
+    for (const route of [
+      "/",
+      "/ta",
+      "/privacy",
+      "/terms",
+      "/login",
+      "/operations",
+      "/my-privacy",
+      "/sponsorships",
+    ]) {
       const response = await page.goto(route);
       assert.equal(response.status(), 200);
       await page.evaluate(() => document.fonts.ready);

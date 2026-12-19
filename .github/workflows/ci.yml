@@ -55,6 +55,7 @@ jobs:
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/campaigns.sql
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/operations.sql
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/sponsorships.sql
+      - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart < tests/retention.sql
       - run: pnpm verify
       - run: docker build -f infra/api.Dockerfile -t billkart-phase16:local .
       - run: uv run --frozen python tests/infrastructure.py

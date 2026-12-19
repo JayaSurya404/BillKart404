@@ -29,4 +29,4 @@ See [engineering rules](AGENTS.md) and [architecture decisions](docs/architectur
 
 ## Landing page browser tests
 
-After a successful build, stop any dev server. Run `pnpm --filter @billkart/web exec next start -H 127.0.0.1 -p 3108`. In a second terminal run `node tests/landing.mjs` from the repository root with Chrome installed. The suite checks four viewport sizes, navigation, keyboard interaction, network origins and automated accessibility rules. Stop the server with Ctrl+C when finished.
+After a successful build, stop any dev server. Run `pnpm --filter @billkart/web exec next start -H 127.0.0.1 -p 3000`. In a second terminal run `node tests/landing.mjs` from the repository root with Chrome installed. The suite checks four viewport sizes, navigation, keyboard interaction, network origins and automated accessibility rules. Stop the server with Ctrl+C when finished.

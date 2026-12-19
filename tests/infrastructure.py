@@ -38,7 +38,7 @@ def restore():
             input=query.encode(),
         )
 
-    # Only schema and a synthetic marker enter the drill.
+    # Only schema and disposable shop and sale fixtures enter the drill.
     suffix = uuid4().hex
     source, target = "source_" + suffix, "restore_" + suffix
     owned = []
@@ -70,8 +70,33 @@ def restore():
             "ON_ERROR_STOP=1",
             input=schema,
         )
-        sql(source, "INSERT INTO identity.shops(name) VALUES('restore drill')")
+        sql(
+            source,
+            """
+        DO $$
+        DECLARE s uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); ref text;
+        BEGIN
+          INSERT INTO identity.shops VALUES(s,'restore drill');
+          INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES(s,'test','00:00');
+          INSERT INTO identity.memberships VALUES(s,u,'cashier');
+          INSERT INTO identity.cash_orders(shop_id,link,attempt,request,items,total,source,created_by)
+          VALUES(s,gen_random_uuid(),gen_random_uuid(),'[]','[]',12500,'staff',u)
+          RETURNING reference INTO ref;
+          PERFORM set_config('billkart.user_id',u::text,true);
+          ASSERT identity.cash_counter(s,ref,15000)->>'status'='paid';
+        END $$;
+        """,
+        )
+        ledger = """SELECT o.reference, o.total, o.tender, o.change_due, o.token,
+        o.received_at, j.amount, j.debit, j.credit FROM identity.cash_orders o
+        JOIN identity.journal j USING(shop_id, reference)
+        WHERE o.total=12500 AND o.tender=15000 AND o.change_due=2500
+          AND o.token=1 AND j.amount=o.total AND j.debit='drawer' AND j.credit='sales'"""
+        baseline = sql(source, ledger)
+        assert baseline and len(baseline.splitlines()) == 1
+        snapshot = time.monotonic()
         backup = sp.check_output([*pg, "pg_dump", "-U", "billkart", "-Fc", source])
+        start = time.monotonic()
         run(
             *pg,
             "pg_restore",
@@ -94,7 +119,24 @@ def restore():
             )
             == b"t"
         )
-        print("Schema, synthetic record and restricted access restored")
+        assert sql(target, ledger) == baseline
+        sql(
+            target,
+            """
+        DO $$
+        DECLARE sale identity.cash_orders;
+        BEGIN
+          SELECT * INTO STRICT sale FROM identity.cash_orders;
+          PERFORM set_config('billkart.user_id',sale.received_by::text,true);
+          ASSERT identity.cash_counter(sale.shop_id,sale.reference,15000)->>'token'='1';
+          ASSERT (SELECT count(*) FROM identity.journal)=1;
+        END $$;
+        """,
+        )
+        assert sql(target, ledger) == baseline
+        print(
+            f"Dump {start - snapshot:.2f}s, restore including checks {time.monotonic() - start:.2f}s. Sale, change, token, journal, retry and role checks passed."
+        )
     finally:
         for db in reversed(owned):
             run(*pg, "dropdb", "-U", "billkart", db)

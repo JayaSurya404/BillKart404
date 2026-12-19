@@ -13,6 +13,7 @@ from campaigns import router as campaign_router
 from crm import retention
 from crm import router as crm_router
 from fastapi import FastAPI, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from finance import router as finance_router
 from finance import run_finance
@@ -163,6 +164,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request, exc):
+    # Validation details can include submitted contact, payment or token data.
+    return JSONResponse(
+        {"detail": "Invalid request"},
+        status_code=422,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @app.exception_handler(asyncpg.CheckViolationError)

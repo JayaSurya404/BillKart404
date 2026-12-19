@@ -43,6 +43,17 @@ def test_no_implicit_access():
             assert client.get(path).status_code == 401
 
 
+def test_invalid_fields_are_not_reflected():
+    with TestClient(app) as client:
+        result = client.post(
+            "/v1/shops/operations",
+            json={"action": "list", "phone": "private-test-marker"},
+        )
+        assert result.status_code == 422
+        assert result.json() == {"detail": "Invalid request"}
+        assert "no-store" in result.headers["cache-control"]
+
+
 async def check_policies():
     settings = Settings()  # pyright: ignore[reportCallIssue] - environment
     db = await asyncpg.connect(
