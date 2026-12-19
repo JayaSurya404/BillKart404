@@ -16,6 +16,29 @@ def test_no_implicit_access():
             client.post("/v1/shops/operations", json={"action": "suspend"}).status_code
             == 422
         )
+        assert (
+            client.post("/v1/shops/sponsorships", json={"action": "list"}).status_code
+            == 401
+        )
+        assert (
+            client.post(
+                "/v1/shops/sponsorships",
+                json={"action": "approve", "id": str(uuid4()), "creative": {}},
+            ).status_code
+            == 422
+        )
+        assert (
+            client.post(
+                "/v1/public/sponsor",
+                json={
+                    "action": "offer",
+                    "visitor": str(uuid4()),
+                    "code": str(uuid4()),
+                    "payment": 100,
+                },
+            ).status_code
+            == 422
+        )
         for path in ("/v1/me", "/v1/admin/me"):
             assert client.get(path).status_code == 401
 

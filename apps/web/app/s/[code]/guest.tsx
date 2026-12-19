@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Counter } from "../../shops/counter";
 import { Brand } from "../../brand";
 import "./guest.css";
+import { Sponsor } from "./sponsor";
 
 import { useCart, type Dish } from "./cart";
 import "./cart.css";
@@ -262,6 +263,9 @@ export function GuestMenu({
         </button>
       )}
       {menu && cart.panel}
+      {!desk && !error && menu && visible.length > 0 && cart.browsing && (
+        <Sponsor key={code} code={code} ta={ta} />
+      )}
     </main>
   );
 }

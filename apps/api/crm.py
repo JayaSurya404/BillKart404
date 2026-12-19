@@ -161,6 +161,7 @@ async def retention(state):
         try:
             async with state.identity.acquire(timeout=3) as db:
                 await db.execute("SELECT identity.purge_crm()")
+                await db.execute("SELECT identity.purge_sponsors()")
         except (TimeoutError, OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
             log.warning("Privacy retention delayed")
         await asyncio.sleep(600)

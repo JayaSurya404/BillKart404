@@ -26,6 +26,7 @@ from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
 from shops import router as shop_router
+from sponsorships import router as sponsor_router
 from subscriptions import router as subscription_router
 from subscriptions import run_subscriptions
 
@@ -34,6 +35,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(".env", "apps/api/.env"), extra="ignore"
     )
+    local_sponsors: bool = False
     gateway_password: SecretStr
     razorpay_shop_id: UUID | None = None
     razorpay_key_id: str = ""
@@ -83,6 +85,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             host="127.0.0.1",
             port=settings.postgres_port,
             database="billkart",
+            user="bk_identity",
+            password=settings.identity_password.get_secret_value(),
+            min_size=0,
+            max_size=2,
+            timeout=1,
+            command_timeout=1,
+        ) as sponsor_pool,
+        asyncpg.create_pool(
+            host="127.0.0.1",
+            port=settings.postgres_port,
+            database="billkart",
             user="bk_gateway",
             password=settings.gateway_password.get_secret_value(),
             min_size=0,
@@ -101,6 +114,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ) as cache,
     ):
         app.state.pool = pool
+        app.state.sponsor_pool = sponsor_pool
         app.state.identity = identity
         app.state.http = http
         app.state.settings = settings
@@ -136,6 +150,7 @@ async def sale_conflict(request, exc):
     )
 
 
+app.include_router(sponsor_router)
 app.include_router(operations_router)
 app.include_router(router)
 app.include_router(crm_router)

@@ -42,6 +42,7 @@ async function handle(req: NextRequest) {
         "staff",
         "campaign-review",
         "operations",
+        "sponsorships",
       ].includes(action)) ||
     (!post &&
       action &&

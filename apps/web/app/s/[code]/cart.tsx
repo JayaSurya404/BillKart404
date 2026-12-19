@@ -549,6 +549,13 @@ export function useCart(
   return {
     controls,
     panel,
+    browsing:
+      !busy &&
+      !editing &&
+      !units &&
+      !cash.ticket &&
+      !cash.receipt &&
+      !cash.error,
     receipt: cash.panel,
     bill: cash.receipt,
     next: cash.dismiss,

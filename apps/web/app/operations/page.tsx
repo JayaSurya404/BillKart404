@@ -169,6 +169,7 @@ export default function Operations() {
           {data && (
             <>
               <Link href="/plans">Subscription plans</Link>
+              <Link href="/sponsorships">Local sponsorships</Link>
               <Link href="/campaign-review">Campaign approvals</Link>
               {data.can_export && (
                 <button onClick={() => run("export")}>

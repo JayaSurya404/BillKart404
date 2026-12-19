@@ -1,0 +1,57 @@
+\set ON_ERROR_STOP on
+BEGIN;
+DO $$
+DECLARE a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); s uuid:=gen_random_uuid();
+ m uuid:=gen_random_uuid(); link uuid:=gen_random_uuid(); v uuid:=gen_random_uuid();
+ k uuid:=gen_random_uuid(); f uuid:=gen_random_uuid(); r jsonb; creative jsonb;
+BEGIN
+ PERFORM set_config('billkart.user_id',m::text,true);
+ INSERT INTO identity.shops VALUES(s,'Madurai Malli Tiffin House');
+ INSERT INTO identity.settings(shop_id,sealed) VALUES(s,'test');
+ INSERT INTO identity.public_menus(shop_id,code,hours) VALUES(s,link,'{}');
+ INSERT INTO identity.memberships VALUES(s,m,'owner');
+ INSERT INTO identity.administrators VALUES(a),(b);
+ creative:=jsonb_build_object('sponsor','Test kitchen','headline','Idli breakfast','details','Test copy only',
+ 'category','Tiffin','pin','625001','starts',now()-interval '1 hour','ends',now()+interval '1 hour');
+ SET LOCAL ROLE bk_identity;
+ PERFORM set_config('billkart.user_id',m::text,true),set_config('billkart.aal','aal2',true);
+ ASSERT identity.manage_sponsors('list',NULL,NULL,0) IS NULL;
+ PERFORM set_config('billkart.user_id',a::text,true),set_config('billkart.aal','aal1',true);
+ ASSERT identity.manage_sponsors('create',k,creative,0) IS NULL;
+ PERFORM set_config('billkart.aal','aal2',true);
+ ASSERT identity.manage_sponsors('create',k,creative,0)#>>'{rows,0,state}'='pending';
+ ASSERT identity.manage_sponsors('approve',k,NULL,0)->>'conflict'='true';
+ PERFORM identity.manage_sponsors('create',f,creative||jsonb_build_object('starts',now()+interval '15 minutes'),0);
+ PERFORM set_config('billkart.user_id',b::text,true);
+ PERFORM identity.manage_sponsors('approve',f,NULL,0);
+ ASSERT identity.placement(link,v,'offer',NULL) IS NULL;
+ RESET ROLE;
+ INSERT INTO identity.sponsor_agreements VALUES(s,1,'625001','Tiffin',now()+interval '1 day');
+ SET LOCAL ROLE bk_identity;
+ ASSERT identity.placement(link,v,'offer',NULL) IS NULL;
+ PERFORM identity.manage_sponsors('approve',k,NULL,0);
+ ASSERT identity.placement(gen_random_uuid(),v,'offer',NULL) IS NULL;
+ ASSERT identity.placement(link,v,'offer',NULL)->>'id'=k::text;
+ ASSERT identity.placement(link,v,'click',k) IS NULL;
+ ASSERT identity.placement(link,v,'view',k)->>'active'='true';
+ ASSERT identity.placement(link,v,'view',k) IS NULL;
+ ASSERT identity.placement(link,v,'offer',NULL) IS NULL;
+ ASSERT identity.placement(link,v,'click',k)->>'details'='Test copy only';
+ PERFORM identity.placement(link,v,'click',k);
+ RESET ROLE;
+ ASSERT EXISTS(SELECT FROM identity.sponsor_totals WHERE campaign=k AND shop=s AND impressions=1 AND clicks=1);
+ UPDATE identity.sponsor_agreements SET pin='600001' WHERE shop=s;
+ ASSERT identity.placement(link,v,'check',k) IS NULL;
+ UPDATE identity.sponsor_agreements SET pin='625001',category='Bakery' WHERE shop=s;
+ ASSERT identity.placement(link,v,'check',k) IS NULL;
+ UPDATE identity.sponsor_agreements SET category='Tiffin',revision=2 WHERE shop=s;
+ ASSERT identity.placement(link,v,'check',k) IS NULL;
+ UPDATE identity.sponsor_agreements SET revision=1 WHERE shop=s;
+ ASSERT identity.placement(link,v,'check',k)->>'active'='true';
+ PERFORM identity.manage_sponsors('stop',k,NULL,0);
+ ASSERT identity.placement(link,v,'check',k) IS NULL;
+ ASSERT identity.placement(link,v,'click',k) IS NULL;
+ ASSERT identity.placement(link,gen_random_uuid(),'offer',NULL) IS NULL;
+ ASSERT EXISTS(SELECT FROM identity.plan_audit WHERE actor=b AND action='sponsor.approve:'||k::text);
+END $$;
+ROLLBACK;
