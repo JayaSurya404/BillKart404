@@ -23,6 +23,9 @@ try {
       "/privacy",
       "/terms",
       "/login",
+      "/signup",
+      "/login?lang=ta",
+      "/signup?lang=ta",
       "/operations",
       "/my-privacy",
       "/sponsorships",
@@ -44,6 +47,41 @@ try {
           [],
         );
       }
+      if (route.startsWith("/login") || route.startsWith("/signup")) {
+        const signup = route.startsWith("/signup");
+        const ta = route.includes("lang=ta");
+        const form = page.locator(".accessForm");
+        for (const [index, method] of ["google", "email"].entries()) {
+          const target = new URL(
+            await form.locator("form").nth(index).getAttribute("action"),
+            baseURL,
+          );
+          assert.equal(target.pathname, "/auth/" + method);
+          assert.equal(
+            target.searchParams.get("flow"),
+            signup ? "signup" : null,
+          );
+          assert.equal(target.searchParams.get("lang"), ta ? "ta" : null);
+        }
+        if (process.env.BILLKART_SCREENSHOTS)
+          await page.screenshot({
+            path:
+              process.env.BILLKART_SCREENSHOTS +
+              "/bk-" +
+              width +
+              (signup ? "signup" : "login") +
+              (ta ? "ta" : "en") +
+              ".png",
+          });
+        await form.locator("#email").fill("invalid");
+        await form.locator(".emailAction").click();
+        assert.equal(page.url(), baseURL + route);
+        assert.equal(await form.locator("input:invalid").count(), 1);
+        await form.locator(".accessSwitch a").click();
+        await page.waitForURL(
+          baseURL + (signup ? "/login" : "/signup") + (ta ? "?lang=ta" : ""),
+        );
+      }
       if (route === "/" || route === "/ta") {
         if (process.env.BILLKART_SCREENSHOTS)
           await page.screenshot({
@@ -54,10 +92,22 @@ try {
               (route === "/" ? "en" : "ta") +
               ".png",
           });
-        await page.locator(".hero .btn").click();
-        assert.equal(new URL(page.url()).hash, "#how");
-        await page.locator("header .btn").click();
-        assert.equal(new URL(page.url()).hash, "#plans");
+        const language = route === "/ta" ? "?lang=ta" : "";
+        await page.locator(".hero .learn").click();
+        await page.waitForURL(baseURL + route + "#how");
+        for (const selector of [
+          "header .signin",
+          "header .btn",
+          ".hero .btn",
+          "#start .btn",
+        ]) {
+          const path = selector === "header .signin" ? "/login" : "/signup";
+          await page.locator(selector).click();
+          await page.waitForURL(baseURL + path + language);
+          await page.locator(".accessForm").waitFor();
+          await page.goBack();
+          await page.waitForURL(baseURL + route + "#how");
+        }
         const question = page.locator("summary").first();
         await question.focus();
         await page.keyboard.press("Enter");

@@ -6,8 +6,17 @@ export async function POST(req: NextRequest, { params }: Context) {
   if (req.headers.get("origin") !== origin)
     return new Response(null, { status: 403 });
   const { action } = await params;
+  const entry =
+    (action === "google" || action === "email") &&
+    req.nextUrl.searchParams.get("flow") === "signup"
+      ? "/signup"
+      : "/login";
+  const language =
+    req.nextUrl.searchParams.get("lang") === "ta" ? "&lang=ta" : "";
+  const notice = (status: string) =>
+    back(entry + "?status=" + status + language);
   const supabase = await client();
-  if (!supabase) return back("/login?status=unavailable");
+  if (!supabase) return notice("unavailable");
   const auth = supabase.auth;
   try {
     if (action === "refresh") {
@@ -50,7 +59,7 @@ export async function POST(req: NextRequest, { params }: Context) {
         provider: "google",
         options: { redirectTo, skipBrowserRedirect: true },
       });
-      if (error || !data.url) return fail();
+      if (error || !data.url) return notice("failed");
       return NextResponse.redirect(data.url, {
         status: 303,
         headers: privateHeaders,
@@ -63,16 +72,16 @@ export async function POST(req: NextRequest, { params }: Context) {
         email.length > 254 ||
         !/^\S+@\S+\.\S+$/.test(email)
       )
-        return fail();
+        return notice("failed");
       const { error } = await auth.signInWithOtp({
         email,
         options: { emailRedirectTo: redirectTo },
       });
-      return error ? fail() : back("/login?status=sent");
+      return error ? notice("failed") : notice("sent");
     }
     return new Response(null, { status: 404 });
   } catch {
-    return fail();
+    return notice("failed");
   }
 }
 export async function GET(req: NextRequest, { params }: Context) {

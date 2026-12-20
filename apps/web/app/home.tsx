@@ -4,6 +4,10 @@ import {
   Languages,
   ScanQrCode,
   Store,
+  Utensils,
+  Shirt,
+  Wrench,
+  CirclePlay,
   Ticket,
   Wallet,
   Plus,
@@ -13,15 +17,16 @@ import {
   Check,
 } from "lucide-react";
 import { Brand } from "./brand";
+import "./homepage.css";
 import { Shop } from "./shop";
 export function Home({ tamil }: { tamil: boolean }) {
   const t = (en: string, ta: string) => (tamil ? ta : en);
   const steps = [
     [
-      t("Scan the shop QR", "QR குறியீட்டை ஸ்கேன் செய்யுங்கள்"),
+      t("Start a sale", "விற்பனையைத் தொடங்குங்கள்"),
       t(
-        "Customers open your menu on their phone, pick items and add preferences like less sugar or takeaway.",
-        "வாடிக்கையாளர்கள் மெனுவில் பொருட்களைத் தேர்வு செய்து, சர்க்கரை குறைவு அல்லது பார்சல் போன்ற விருப்பங்களைச் சேர்க்கலாம்.",
+        "Add products or services at the counter, or let customers scan your QR and place their own order.",
+        "பொருட்கள் அல்லது சேவைகளை கவுண்டரில் சேர்க்கலாம். வாடிக்கையாளர்களும் QR மூலம் ஆர்டர் செய்யலாம்.",
       ),
     ],
     [
@@ -32,16 +37,16 @@ export function Home({ tamil }: { tamil: boolean }) {
       ),
     ],
     [
-      t("Collect by token", "டோக்கன் மூலம் பெறுங்கள்"),
+      t("Issue a receipt", "ரசீது வழங்குங்கள்"),
       t(
-        "Once payment is confirmed, the customer gets a token and receipt. Your team sees the order in the queue.",
+        "Print the bill after payment. For orders and services, use tokens to keep the queue moving.",
         "பணம் உறுதியானதும் வாடிக்கையாளருக்கு டோக்கனும் ரசீதும் கிடைக்கும். கடையின் ஆர்டர் வரிசையில் விவரங்கள் தெரியும்.",
       ),
     ],
   ];
   const modes = [
     [
-      t("Tea & tiffin", "டீ மற்றும் டிபன்"),
+      t("Restaurants & cafés", "உணவகங்கள்"),
       t(
         "Track parcel orders, set breakfast hours and call out tokens as dishes are ready.",
         "பார்சல் ஆர்டர்கள், காலை உணவு நேரம் மற்றும் டோக்கன் வரிசையை நிர்வகிக்கலாம்.",
@@ -89,7 +94,7 @@ export function Home({ tamil }: { tamil: boolean }) {
     [
       t("Can customers order without a phone?", "போன் இல்லாமல் ஆர்டர் செய்யலாமா?"),
       t(
-        "Yes. The planned counter flow lets staff enter a spoken order and issue a printed bill.",
+        "Yes. Staff can take orders at the counter and print a bill.",
         "ஆம். கடை ஊழியர் ஆர்டரைப் பதிவு செய்து பில்லை அச்சிட்டுத் தரலாம்.",
       ),
     ],
@@ -103,67 +108,109 @@ export function Home({ tamil }: { tamil: boolean }) {
     [
       t("Can I start taking orders today?", "இன்றே ஆர்டர் பெற முடியுமா?"),
       t(
-        "This is a product preview. Merchant registration and payments are not open yet.",
+        "This preview is for testing. Sign in to explore the tools. Live payments are not enabled.",
         "இது முன்னோட்டம். கடைப் பதிவும் பணம் பெறும் வசதியும் இன்னும் தொடங்கவில்லை.",
       ),
     ],
   ];
   return (
-    <div lang={t("en", "ta")}>
+    <div className="landing" lang={t("en", "ta")}>
       <header className="wrap">
         <Link href={t("/", "/ta")}>
           <Brand />
         </Link>
         <nav>
-          <a href="#how">{t("How it works", "செயல்முறை")}</a>
-          <a href="#shops">{t("Shop types", "கடைகள்")}</a>
-          <a href="#faq">{t("FAQs", "கேள்விகள்")}</a>
+          <Link href="#how">{t("How it works", "செயல்முறை")}</Link>
+          <Link href="#shops">{t("Businesses", "கடைகள்")}</Link>
+          <Link href="#plans">{t("Pricing", "விலை")}</Link>
+          <Link href="#faq">{t("FAQs", "கேள்விகள்")}</Link>
         </nav>
         <Link className="lang" href={t("/ta", "/")} lang={t("ta", "en")}>
           <Languages size={19} />
           {t("தமிழ்", "English")}
         </Link>
-        <a className="btn small" href="#plans">
-          {t("View plans", "திட்டங்கள்")}
-          <ArrowRight size={18} />
-        </a>
+        <Link className="signin" href={t("/login", "/login?lang=ta")}>
+          {t("Sign In", "உள்நுழைக")}
+        </Link>
+        <Link className="btn small" href={t("/signup", "/signup?lang=ta")}>
+          {t("Get Started", "தொடங்குக")}
+          <ArrowRight size={17} />
+        </Link>
       </header>
       <main>
-        <section className="wrap hero">
-          <div>
-            <div className="tag">
-              <Store size={17} />
-              {t("For local shops in India", "இந்தியக் கடைகளுக்காக")}
+        <div className="intro">
+          <section className="wrap hero">
+            <div>
+              <div className="tag">
+                <span className="flag" aria-hidden="true" />
+                {t("Built for Indian businesses", "இந்திய வணிகங்களுக்காக")}
+              </div>
+              <h1>
+                {t("One billing app.", "ஒரே பில்லிங் ஆப்.")}
+                <br />
+                <em>{t("Every business.", "எல்லா வணிகங்களுக்கும்.")}</em>
+              </h1>
+              <p>
+                {t(
+                  "Create bills, take QR orders and track payments in one place. From retail stores and restaurants to salons and service counters.",
+                  "கடைகள், உணவகங்கள், சலூன்கள் என எந்த வணிகத்துக்கும் பில், QR ஆர்டர், பணப் பதிவுகள் அனைத்தும் ஒரே இடத்தில்.",
+                )}
+              </p>
+              <div className="heroActions">
+                <Link href={t("/signup", "/signup?lang=ta")} className="btn">
+                  {t("Get Started", "தொடங்குக")}
+                  <ArrowRight size={19} />
+                </Link>
+                <Link href="#how" className="learn">
+                  <CirclePlay size={20} />
+                  {t("How it works", "செயல்முறை")}
+                </Link>
+              </div>
+              <div className="note">
+                <Check size={17} />
+                {t(
+                  "Customers can order without an app or account",
+                  "வாடிக்கையாளருக்கு ஆப் அல்லது கணக்கு தேவையில்லை",
+                )}
+              </div>
             </div>
-            <h1>
-              {t("One QR for a", "ஒரே QR.")}
-              <br />
-              <em>{t("faster counter.", "விரைவான சேவை.")}</em>
-            </h1>
-            <p>
-              {t(
-                "Take orders, accept UPI or cash, and manage tokens from one counter. Customers scan and order right on their phones.",
-                "ஆர்டர், UPI அல்லது ரொக்கப் பணம், டோக்கன் வரிசை அனைத்தையும் ஒரே இடத்தில் நிர்வகிக்கலாம்.",
-              )}
-            </p>
-            <a href="#how" className="btn">
-              {t("See how it works", "எப்படி வேலை செய்யும்?")}
-              <ArrowRight size={21} />
-            </a>
-            <div className="note">
-              <Check size={17} />
-              {t(
-                "No customer app or login required",
-                "வாடிக்கையாளருக்கு ஆப் அல்லது லாகின் தேவையில்லை",
-              )}
-            </div>
+            <Shop />
+          </section>
+        </div>
+        <div className="sectors">
+          <div className="wrap">
+            {[Store, Utensils, ShoppingBasket, Scissors, Shirt, Wrench].map(
+              (Icon, i) => (
+                <span key={i}>
+                  <Icon aria-hidden size={25} />
+                  {
+                    (tamil
+                      ? [
+                          "கடைகள்",
+                          "உணவகங்கள்",
+                          "மளிகை",
+                          "சலூன்கள்",
+                          "ஆடைகள்",
+                          "சேவைகள்",
+                        ]
+                      : [
+                          "Retail stores",
+                          "Restaurants",
+                          "Groceries",
+                          "Salons",
+                          "Fashion",
+                          "Services",
+                        ])[i]
+                  }
+                </span>
+              ),
+            )}
           </div>
-          <Shop tamil={tamil} />
-        </section>
+        </div>
         <div className="wash">
           <section className="wrap block" id="how">
             <small>{t("How it works", "செயல்முறை")}</small>
-            <h2>{t("From scan to pickup", "ஸ்கேன் முதல் பொருள் பெறும் வரை")}</h2>
+            <h2>{t("From order to receipt", "ஆர்டர் முதல் ரசீது வரை")}</h2>
             <div className="grid">
               {steps.map(([title, body], i) => {
                 const Icon = [ScanQrCode, Wallet, Ticket][i];
@@ -179,7 +226,7 @@ export function Home({ tamil }: { tamil: boolean }) {
           </section>
         </div>
         <section className="wrap block" id="shops">
-          <small>{t("Shop types", "கடை வகைகள்")}</small>
+          <small>{t("Businesses", "கடை வகைகள்")}</small>
           <h2>{t("How do you serve customers?", "உங்கள் கடை எந்த வகை?")}</h2>
           <div className="grid">
             {modes.map(([title, body], i) => {
@@ -200,7 +247,7 @@ export function Home({ tamil }: { tamil: boolean }) {
             <h2>{t("Proposed monthly plans", "மாதாந்திரத் திட்டங்கள்")}</h2>
             <p>
               {t(
-                "Indicative prices per shop. Registration opens later.",
+                "Preview pricing per business. Paid plans are not live.",
                 "ஒரு கடைக்கான மதிப்பீடு. பதிவு பின்னர் தொடங்கும்.",
               )}
             </p>
@@ -227,11 +274,27 @@ export function Home({ tamil }: { tamil: boolean }) {
             </details>
           ))}
         </section>
+        <section id="start" className="wrap begin">
+          <div>
+            <small>{t("Merchant preview", "வணிகர் முன்னோட்டம்")}</small>
+            <h2>{t("Set up your business", "உங்கள் வணிகத்தைத் தொடங்குங்கள்")}</h2>
+            <p>
+              {t(
+                "Sign in with Google or an email link. Open Shops in your account, add your business and create your first test bill.",
+                "Google அல்லது மின்னஞ்சல் மூலம் உள்நுழையுங்கள். கணக்கில் கடைகளைத் திறந்து உங்கள் வணிகத்தைச் சேர்த்து முதல் சோதனை பில்லை உருவாக்குங்கள்.",
+              )}
+            </p>
+          </div>
+          <Link className="btn" href={t("/signup", "/signup?lang=ta")}>
+            {t("Create account", "கணக்கை உருவாக்குக")}
+            <ArrowRight size={18} />
+          </Link>
+        </section>
       </main>
       <footer className="wrap">
         <Brand />
         <span>{t("Product preview", "முன்னோட்டம்")}</span>
-        <Link href="/login" prefetch={false}>
+        <Link href={t("/login", "/login?lang=ta")} prefetch={false}>
           {t("Merchant sign-in", "கடை உரிமையாளர் உள்நுழைவு")}
         </Link>
         <Link href={t("/privacy", "/privacy#ta")}>
