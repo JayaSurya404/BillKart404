@@ -1,0 +1,546 @@
+.dashboard {
+  --ink: #102d2c;
+  --green: #007957;
+  --line: #dae8e3;
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr);
+  background: #f5f9f8;
+  color: var(--ink);
+  min-height: 100svh;
+  padding: 0;
+  align-items: start;
+}
+.dashboard .dashMobile {
+  display: none;
+}
+.dashSide {
+  position: sticky;
+  top: 0;
+  height: 100svh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 24px 17px 16px;
+  background: white;
+  border-right: 1px solid var(--line);
+  gap: 17px;
+}
+.dashBrand {
+  margin: 0 10px 6px;
+  width: fit-content;
+}
+.dashboard .brand {
+  font-size: 26px;
+}
+.dashSide nav {
+  display: grid;
+  gap: 3px;
+  margin: 0 0 auto;
+}
+.dashSide small {
+  font-size: 10px;
+  color: #59746c;
+  margin: 16px 12px 6px;
+}
+.dashSide small:first-child {
+  margin-top: 4px;
+}
+.dashSide :is(button, nav a, .dashAccount),
+.dashboard .dashHeading :is(a, button),
+.dashActions a,
+.dashboard .dashMobile button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 13px;
+  color: #3e5852;
+  cursor: pointer;
+  line-height: 1.5;
+  text-align: left;
+}
+.dashboard :is(.dashSide, .dashHeading) :is(button, a):hover,
+.dashSide [aria-current="page"] {
+  background: #e3f6ed;
+  color: #00664a;
+}
+.dashSide .dashAccount {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding-top: 17px;
+}
+.dashAccount svg:last-child {
+  margin-left: auto;
+}
+.shopPicker {
+  display: flex;
+  align-items: center;
+  position: relative;
+  background: #f5faf8;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+}
+.shopPicker select {
+  appearance: none;
+  font: inherit;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 750;
+  color: var(--ink);
+  border: 0;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  padding: 14px 32px 14px 42px;
+  border-radius: 10px;
+}
+.shopPicker svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+  color: var(--green);
+}
+.shopPicker svg:last-child {
+  left: auto;
+  right: 10px;
+}
+.dashboard .dashMain {
+  display: block;
+  width: min(100%, 1370px);
+  max-width: none;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 26px clamp(20px, 3.4vw, 58px) 64px;
+}
+.dashHeading,
+.dashHours,
+.dashActions,
+.dashKicker,
+.dashTicket,
+.dashMetrics h3,
+.dashCaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dashHeading,
+.dashCaption {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.dashTop {
+  margin-bottom: 23px;
+}
+.dashboard h1 {
+  font-size: clamp(25px, 2.3vw, 34px);
+  margin: 0;
+  letter-spacing: -0.05em;
+}
+.dashboard .dashHeading :is(a, button) {
+  flex: none;
+  min-height: 40px;
+  background: white;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  gap: 7px;
+  padding: 8px 13px;
+}
+.dashBanner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(110deg, #073c34, #006b54 75%, #07886a);
+  border-radius: 22px;
+  padding: 29px 32px;
+  box-shadow: 0 6px 18px #04443409;
+}
+.dashArt {
+  position: absolute;
+  right: 1%;
+  bottom: 0;
+  height: 100%;
+  width: 36%;
+  z-index: -1;
+  pointer-events: none;
+}
+.dashKicker {
+  font-size: 13px;
+  text-transform: capitalize;
+  color: #bcf6d9;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+.dashKicker span {
+  border-left: 1px solid #ffffff66;
+  padding-left: 10px;
+}
+.dashboard .dashBanner h2 {
+  display: block;
+  max-width: 65%;
+  font-size: clamp(25px, 2.4vw, 38px);
+  margin: 8px 0 11px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.dashHours {
+  font-size: 13px;
+  color: #e3fcf0;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dashHours span {
+  padding: 4px 10px;
+  border-radius: 20px;
+  background: #ffedc1;
+  color: #714405;
+  font-weight: 700;
+  margin-right: 8px;
+  font-size: 12px;
+}
+.dashHours .isOpen {
+  color: #084e39;
+  background: #bff6d8;
+}
+.dashActions {
+  margin-top: 22px;
+  flex-wrap: wrap;
+}
+.dashActions a {
+  color: white;
+  border: 1px solid #ffffff70;
+  padding: 10px 15px;
+  gap: 8px;
+  font-weight: 700;
+}
+.dashActions a:first-child {
+  background: white;
+  color: #005940;
+}
+.dashActions a:hover {
+  background: #bcf6d9;
+  color: #084536;
+}
+.dashboard .dashHeading h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.dashActivity {
+  margin: 24px 0 14px;
+}
+.dashMetrics,
+.dashColumns {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.dashColumns {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  margin-top: 22px;
+  align-items: start;
+}
+.dashboard .workspace section,
+.dashState {
+  border-radius: 16px;
+  box-shadow: 0 3px 8px #163e3004;
+  padding: 22px;
+}
+.dashboard .dashMetrics section {
+  padding: 18px;
+  margin: 0;
+}
+.dashboard .dashMetrics h3 {
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  color: #415d57;
+  margin: 0 0 10px;
+  line-height: 1.4;
+}
+.dashMetrics h3 svg {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: #dcf7eb;
+}
+.dashMetrics section:nth-child(2) svg {
+  color: #245dac;
+  background: #e7f1ff;
+}
+.dashMetrics section:nth-child(3) svg {
+  color: #7152b1;
+  background: #f0ebff;
+}
+.dashMetrics section:nth-child(4) svg {
+  color: #975712;
+  background: #fff2d9;
+}
+.dashMetrics strong {
+  font-size: clamp(21px, 1.9vw, 30px);
+  letter-spacing: -0.045em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.dashboard .dashMetrics p,
+.dashCaption {
+  font-size: 12px;
+  margin: 4px 0 0;
+  color: #536c66;
+}
+.dashCaption {
+  margin: 10px 2px;
+  gap: 4px;
+}
+.dashboard .dashQueue .dashHeading a {
+  color: var(--green);
+  border: 0;
+  padding: 5px;
+}
+.dashQueue h2 span {
+  font-size: 13px;
+  background: #e6f7ef;
+  border-radius: 7px;
+  padding: 3px 8px;
+  color: #006449;
+}
+.dashEmpty {
+  text-align: center;
+  padding: 35px 0 20px;
+}
+.dashEmpty svg {
+  color: var(--green);
+  background: #eaf8ef;
+  border-radius: 18px;
+  width: 52px;
+  height: 52px;
+  padding: 14px;
+}
+.dashEmpty h3 {
+  font-size: 18px;
+}
+.dashTicket {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+.dashTicket span:last-child {
+  margin-left: auto;
+  background: #eef5fd;
+  border-radius: 20px;
+  padding: 5px 10px;
+  color: #214e86;
+  font-size: 12px;
+  font-weight: 700;
+}
+.dashTicket span.ready {
+  background: #def6e9;
+  color: #065e48;
+}
+.dashTicket span.preparing {
+  background: #fff0cb;
+  color: #844b07;
+}
+.dashboard .cashDesk form {
+  display: grid;
+  gap: 12px;
+}
+.dashboard .cashDesk h2 {
+  margin-bottom: 16px;
+}
+.dashboard .cashDesk > p:first-of-type {
+  margin: -6px 0 16px;
+}
+.dashboard .dashMain form {
+  min-width: 0;
+}
+.dashboard .dashState {
+  overflow-wrap: anywhere;
+}
+.dashboard .dashMain .notice {
+  z-index: 3;
+}
+.dashboard .dashSide button,
+.dashboard .dashSide a {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.dashboard .dashSide svg {
+  flex-shrink: 0;
+}
+.dashboard .dashQueue:only-child {
+  grid-column: 1/-1;
+}
+.dashboard .dashMain .cashDesk button:not(:disabled) {
+  cursor: pointer;
+}
+
+.dashboard .cashDesk form button:not(:disabled),
+.dashSettings .btn {
+  background: var(--green);
+  color: white;
+  margin: 0;
+}
+.dashboard .cashDesk form button:hover {
+  background: var(--ink);
+}
+.dashboard .dashStaff,
+.dashSettings {
+  display: block;
+  max-width: 830px;
+}
+.dashContext {
+  margin-bottom: 18px;
+  overflow-wrap: anywhere;
+}
+.dashState {
+  background: white;
+  margin: 20px auto;
+  border: 1px solid var(--line);
+}
+.dashState button {
+  margin-left: 10px;
+}
+.dashboard .workspace button:not(.btn):hover:not(:disabled) {
+  border-color: var(--green);
+}
+.dashboard button:disabled {
+  cursor: not-allowed;
+}
+@media (min-width: 941px) {
+  .dashSide .dashAccount {
+    display: none;
+  }
+  .dashSide {
+    scrollbar-width: thin;
+  }
+}
+@media (min-width: 941px) and (max-height: 800px) {
+  .dashSide {
+    gap: 10px;
+    padding-block: 16px;
+  }
+  .dashSide nav :is(button, a) {
+    padding-block: 8px;
+  }
+}
+@media (max-width: 1190px) {
+  .dashMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashColumns {
+    grid-template-columns: 1fr;
+  }
+  .dashArt {
+    right: 0;
+    bottom: -5%;
+  }
+}
+@media (max-width: 940px) {
+  .dashboard {
+    display: block;
+  }
+  .dashboard .dashMobile {
+    display: flex;
+    padding: 10px 5%;
+    min-height: 66px;
+    background: white;
+  }
+  .dashboard .dashMobile button {
+    padding: 8px;
+  }
+  .dashboard .brand {
+    font-size: 23px;
+  }
+  .dashSide {
+    display: none;
+    position: static;
+    height: auto;
+    border-bottom: 1px solid var(--line);
+    padding-inline: 5%;
+  }
+  .dashSide.expanded {
+    display: flex;
+  }
+  .dashSide .dashBrand {
+    display: none;
+  }
+  .dashSide nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashSide small {
+    grid-column: 1/-1;
+  }
+  .dashboard .dashMain {
+    padding: 20px 5% 48px;
+  }
+  .dashColumns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 740px) {
+  .dashColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard .dashBanner h2 {
+    max-width: 100%;
+  }
+  .dashArt {
+    display: none;
+  }
+  .dashBanner {
+    padding: 23px 19px;
+    border-radius: 17px;
+  }
+  .dashActions a {
+    padding: 10px;
+    font-size: 13px;
+  }
+  .dashMetrics,
+  .dashColumns {
+    gap: 10px;
+  }
+  .dashboard .dashMetrics section,
+  .dashboard .workspace section {
+    padding: 16px;
+  }
+  .dashMetrics h3 {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .dashCaption {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .dashSide :is(nav button, nav a) {
+    padding: 10px 4px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .dashSide svg {
+    flex-shrink: 0;
+  }
+  .dashboard .dashHeading h2 {
+    font-size: 18px;
+  }
+  .dashHours {
+    row-gap: 10px;
+  }
+}
+@media print {
+  .dashboard .dashSide,
+  .dashboard .dashMobile,
+  .dashboard .dashBanner,
+  .dashboard .dashHeading,
+  .dashMetrics,
+  .dashCaption {
+    display: none;
+  }
+}

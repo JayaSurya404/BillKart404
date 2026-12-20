@@ -11,6 +11,7 @@ export function Counter({
   initial,
   upiCode,
   next,
+  onChange,
 }: {
   shop: string;
   name: string;
@@ -18,6 +19,7 @@ export function Counter({
   initial?: Receipt;
   upiCode?: string;
   next?: () => void;
+  onChange?: () => void;
 }) {
   const [reference, setReference] = useState(initial?.reference ?? "");
   const [reason, setReason] = useState("");
@@ -160,6 +162,7 @@ export function Counter({
         return;
       }
       setOrder(await response.json());
+      if (receive || cancel || external) onChange?.();
       setReason("");
       setAmount("");
     } catch {
@@ -177,7 +180,7 @@ export function Counter({
         Payment counter
       </h2>
       <p>{name}</p>
-      {!initial && (
+      {!initial && !onChange && (
         <p>
           <Link className="btn small" href={"/counter/" + shop}>
             New counter bill

@@ -1,9 +1,32 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
-import { ArrowLeft, Store, Clock3, ReceiptText, Users } from "lucide-react";
+import { Overview } from "./overview";
+import { Shopfront } from "./shopfront";
+import {
+  ArrowLeft,
+  Menu,
+  X,
+  ChevronDown,
+  ChevronRight,
+  LayoutDashboard,
+  ChefHat,
+  QrCode,
+  Wallet,
+  Contact,
+  Megaphone,
+  CreditCard,
+  Settings,
+  Plus,
+  CircleUserRound,
+  Store,
+  Clock3,
+  ReceiptText,
+  Users,
+} from "lucide-react";
 import { Brand } from "../brand";
 import "./shops.css";
+import "./dashboard.css";
 import { Counter } from "./counter";
 
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -210,7 +233,10 @@ function StaffList({
   );
 }
 
+type Panel = "overview" | "settings" | "staff";
 export default function Shops() {
+  const [panel, setPanel] = useState<Panel>("overview");
+  const [expanded, toggle] = useState(false);
   const [list, setList] = useState<Entry[]>();
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
@@ -220,7 +246,16 @@ export default function Shops() {
   const [dirty, setDirty] = useState(false);
   const current = list?.find((item) => item.id === form.id);
   function select(item?: Entry) {
-    setForm(item?.profile ?? { ...initial, id: crypto.randomUUID() });
+    if (item) {
+      try {
+        sessionStorage.setItem("billkart.activeShop", item.id);
+      } catch {
+        /* No persistence required. */
+      }
+    }
+    setForm(
+      item?.profile ?? { ...initial, id: item?.id ?? crypto.randomUUID() },
+    );
     setCode("");
     setMessage("");
     setDirty(false);
@@ -231,7 +266,18 @@ export default function Shops() {
       .then((entries: Entry[]) => {
         if (active) {
           setList(entries);
-          select(entries.find((x) => x.profile));
+          let preferred: string | null = null;
+          try {
+            preferred = sessionStorage.getItem("billkart.activeShop");
+          } catch {
+            /* Storage may be disabled. */
+          }
+          select(
+            entries.find((x) => x.id === preferred) ??
+              entries.find((x) => x.profile) ??
+              entries[0],
+          );
+          if (!entries.length) setPanel("settings");
         }
       })
       .catch(() => {
@@ -263,7 +309,14 @@ export default function Shops() {
         if (!action) setForm({ ...form, revision: result.revision });
         const entries: Entry[] = await call();
         setList(entries);
-        select(entries.find((item) => item.id === form.id));
+        const selected =
+          (action === "join"
+            ? entries.find((item) => !list?.some((x) => x.id === item.id))
+            : undefined) ??
+          entries.find((item) => item.id === form.id) ??
+          entries[0];
+        select(selected);
+        setPanel(selected ? "overview" : "settings");
         setMessage(action ? "Staff membership added." : "Shop saved.");
       }
     } catch (e) {
@@ -303,361 +356,498 @@ export default function Shops() {
       </label>
     );
   }
+  const owner = !!current?.profile;
+  const counter =
+    owner || current?.role === "manager" || current?.role === "cashier";
+  const queue = counter || current?.role === "kitchen";
+  const target = "?shop=" + encodeURIComponent(current?.id ?? "");
+  function discard() {
+    return !dirty || confirm("Discard unsaved changes?");
+  }
+  function navigate(next: Panel, item = current) {
+    if (busy || !discard()) return;
+    select(item);
+    setPanel(next);
+    toggle(false);
+    window.scrollTo(0, 0);
+  }
+  function leave(event: React.MouseEvent) {
+    if (busy || !discard()) event.preventDefault();
+  }
+  function tab(id: Panel, label: string, Icon: typeof Store) {
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        aria-current={panel === id ? "page" : undefined}
+        onClick={() => {
+          if (id !== panel) navigate(id);
+          else toggle(false);
+        }}
+      >
+        <Icon size={19} />
+        {label}
+      </button>
+    );
+  }
+  function go(path: string, label: string, Icon: typeof Store) {
+    return (
+      <Link onClick={leave} href={"/" + path + target}>
+        <Icon size={19} />
+        {label}
+      </Link>
+    );
+  }
   return (
-    <div className="merchant">
-      <header className="wrap">
-        <Brand />
-        <Link href="/account">
-          <ArrowLeft size={16} /> Account
+    <div className="merchant dashboard">
+      <header className="dashMobile">
+        <Link onClick={leave} href="/">
+          <Brand />
         </Link>
+        <button
+          type="button"
+          aria-label={expanded ? "Close navigation" : "Open navigation"}
+          aria-controls="shopNav"
+          aria-expanded={expanded}
+          onClick={() => toggle(!expanded)}
+        >
+          {expanded ? <X /> : <Menu />}
+        </button>
       </header>
-      <main className="wrap">
-        <small>Merchant workspace</small>
-        <h1>Shop settings</h1>
-        {!list ? (
-          <p role="status">{message || "Loading your shops…"}</p>
-        ) : (
-          <div className="workspace">
-            <aside>
-              <section>
-                <h2>
-                  <Store />
-                  Your shops
-                </h2>
-                {list.map((item) =>
-                  item.profile ? (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={current === item}
-                      disabled={busy}
-                      onClick={() => {
-                        if (!dirty || confirm("Discard unsaved changes?"))
-                          select(item);
-                      }}
-                    >
-                      {item.name}
-                    </button>
-                  ) : (
-                    <p key={item.id}>
-                      {item.name} · {item.role}
-                      {item.staffRef && (
-                        <>
-                          <br />
-                          Staff reference <code>{item.staffRef}</code>
-                        </>
-                      )}
-                    </p>
-                  ),
-                )}
-                <button
+      <div className={"dashSide" + (expanded ? " expanded" : "")} id="shopNav">
+        <Link className="dashBrand" onClick={leave} href="/">
+          <Brand />
+        </Link>
+        {list && (
+          <>
+            {list.length > 0 && (
+              <label className="shopPicker">
+                <Store size={20} />
+                <select
+                  value={current?.id ?? ""}
+                  aria-label="Switch shop"
                   disabled={busy}
-                  aria-pressed={!current}
-                  onClick={() => {
-                    if (!dirty || confirm("Discard unsaved changes?")) select();
+                  onChange={(e) => {
+                    const item = list.find((x) => x.id === e.target.value);
+                    if (item) navigate("overview", item);
                   }}
                 >
-                  + New shop
-                </button>
-                {current && (
-                  <>
-                    <p>
-                      {dirty
-                        ? "Unsaved changes"
-                        : current.open
-                          ? "Open by schedule"
-                          : "Closed by schedule"}
-                    </p>
-                    <p>
-                      Payment verification ·{" "}
-                      {current.verification?.replaceAll("_", " ")}
-                    </p>
-                    <Link
-                      className="btn small"
-                      onClick={(event) => {
-                        if (dirty && !confirm("Discard unsaved changes?"))
-                          event.preventDefault();
-                      }}
-                      href={"/menu?shop=" + current.id}
-                    >
-                      Manage menu
-                    </Link>
-                  </>
-                )}
-              </section>
-              <section>
-                <h2>
-                  <Users />
-                  Staff access
-                </h2>
-                <form onSubmit={(e) => submit(e, "join")}>
-                  <label>
-                    Invitation code
-                    <input
-                      name="code"
-                      required
-                      pattern="[a-f0-9]{32}"
-                      autoComplete="off"
-                    />
-                  </label>
-                  <button disabled={busy || dirty}>Join shop</button>
-                </form>
-                {current && (
-                  <form key={current.id} onSubmit={(e) => submit(e, "invite")}>
-                    <label>
-                      Staff email
-                      <input
-                        name="email"
-                        type="email"
-                        maxLength={254}
-                        required
-                      />
-                    </label>
-                    <label>
-                      Role
-                      <select name="role">
-                        {["cashier", "manager", "kitchen", "accountant"].map(
-                          (r) => (
-                            <option key={r}>{r}</option>
-                          ),
-                        )}
-                      </select>
-                    </label>
-                    <button disabled={busy}>Create invite</button>
-                    {code && (
-                      <p>
-                        Share privately with this email owner. Valid once for 24
-                        hours. <code>{code}</code>
-                      </p>
-                    )}
-                  </form>
-                )}
-                {current?.profile && (
-                  <StaffList
-                    key={current.id + "-" + inviteRevision}
-                    shop={current}
-                    clearCode={() => setCode("")}
-                  />
-                )}
-              </section>
+                  {!current && (
+                    <option value="" disabled>
+                      Select a shop
+                    </option>
+                  )}
+                  {list.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.name} · {x.role}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={16} />
+              </label>
+            )}
+            <nav aria-label="Merchant navigation">
               {current && (
-                <section>
-                  <Link
-                    className="btn small"
-                    href={"/kitchen?shop=" + current.id}
-                  >
-                    Kitchen queue
-                  </Link>{" "}
-                  <Link
-                    className="btn small"
-                    href={"/billing?shop=" + current.id}
-                  >
-                    Billing &amp; services
-                  </Link>{" "}
-                  <Link
-                    className="btn small"
-                    href={"/customers?shop=" + current.id}
-                  >
-                    Customers
-                  </Link>{" "}
-                  <Link
-                    className="btn small"
-                    href={"/subscription?shop=" + current.id}
-                  >
-                    Subscription
-                  </Link>{" "}
-                  <Link
-                    className="btn small"
-                    href={"/campaigns?shop=" + current.id}
-                  >
-                    WhatsApp campaigns
-                  </Link>
-                </section>
+                <>
+                  <small>Workspace</small>
+                  {tab("overview", "Dashboard", LayoutDashboard)}
+                  {owner && go("billing", "Billing & services", ReceiptText)}
+                  {queue && go("kitchen", "Kitchen queue", ChefHat)}
+                  {owner && go("menu", "Products & QR", QrCode)}
+                  {(owner || current.role === "accountant") &&
+                    go("finance", "Finance", Wallet)}
+                  {owner && (
+                    <>
+                      <small>Business</small>
+                      {go("customers", "Customers", Contact)}
+                      {go("campaigns", "Campaigns", Megaphone)}
+                      {go("subscription", "Subscription", CreditCard)}
+                    </>
+                  )}
+                </>
               )}
-              {list
-                .filter((x) =>
-                  ["manager", "cashier", "kitchen"].includes(x.role),
-                )
-                .map((x) => (
-                  <section key={"queue" + x.id}>
-                    <Link href={"/kitchen?shop=" + x.id}>
-                      Kitchen queue · {x.name}
-                    </Link>
-                  </section>
-                ))}
-              {list
-                .filter((x) => x.role === "accountant" || x.id === current?.id)
-                .map((x) => (
-                  <section key={"finance" + x.id}>
-                    <Link className="btn small" href={"/finance?shop=" + x.id}>
-                      Finance · {x.name}
-                    </Link>
-                  </section>
-                ))}
-              {current && (
-                <Counter
+              <small>Manage</small>
+              {(owner || !current) &&
+                tab(
+                  "settings",
+                  current ? "Shop settings" : "Shop setup",
+                  Settings,
+                )}
+              {tab("staff", owner ? "Staff access" : "Join a shop", Users)}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (discard()) {
+                    select();
+                    setPanel("settings");
+                    toggle(false);
+                    window.scrollTo(0, 0);
+                  }
+                }}
+              >
+                <Plus size={19} />
+                New shop
+              </button>
+            </nav>
+          </>
+        )}
+        <Link className="dashAccount" onClick={leave} href="/account">
+          <CircleUserRound size={20} />
+          My account <ChevronRight size={15} />
+        </Link>
+      </div>
+      <main className="workspace dashMain">
+        {!list ? (
+          <div className="dashState" role="status">
+            {message || "Loading your shops…"}
+            {message && (
+              <button onClick={() => location.reload()}>Retry</button>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="dashHeading dashTop">
+              <h1>
+                {panel === "overview"
+                  ? "Dashboard"
+                  : panel === "staff"
+                    ? owner
+                      ? "Staff access"
+                      : "Join a shop"
+                    : current
+                      ? "Shop settings"
+                      : "Set up your shop"}
+              </h1>
+              {current && panel !== "overview" ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => navigate("overview")}
+                >
+                  <ArrowLeft size={16} /> Dashboard
+                </button>
+              ) : (
+                <Link onClick={leave} href="/account">
+                  <CircleUserRound size={20} />
+                  Account
+                </Link>
+              )}
+            </div>
+            {panel === "overview" && current && (
+              <>
+                <div className="dashBanner">
+                  <div className="dashKicker">
+                    <Store size={17} />
+                    {current.role}
+                    {current.profile && (
+                      <span>
+                        {current.profile.category} · {current.profile.mode}
+                      </span>
+                    )}
+                  </div>
+                  <h2>{current.name}</h2>
+                  {current.profile ? (
+                    <div className="dashHours">
+                      <span className={current.open ? "isOpen" : ""}>
+                        {current.profile.paused
+                          ? "Orders paused"
+                          : current.open
+                            ? "Open by schedule"
+                            : "Closed by schedule"}
+                      </span>
+                      <Clock3 size={15} />
+                      {current.profile.opens} – {current.profile.closes} IST
+                    </div>
+                  ) : (
+                    current.staffRef && (
+                      <div>Staff reference · {current.staffRef}</div>
+                    )
+                  )}
+                  <div className="dashActions">
+                    {counter && (
+                      <Link href={"/counter/" + current.id}>
+                        <Plus size={18} />
+                        New counter bill
+                      </Link>
+                    )}
+                    {owner && go("menu", "Manage menu", QrCode)}
+                    {!counter &&
+                      queue &&
+                      go("kitchen", "Kitchen queue", ChefHat)}
+                    {current.role === "accountant" &&
+                      go("finance", "Open finance", Wallet)}
+                  </div>
+                  <Shopfront />
+                </div>
+                <Overview
                   key={current.id}
                   shop={current.id}
-                  name={current.name}
-                />
-              )}
-              {list
-                .filter((x) => ["cashier", "manager"].includes(x.role))
-                .map((x) => (
-                  <Counter key={x.id} shop={x.id} name={x.name} role={x.role} />
-                ))}
-            </aside>
-            <form onSubmit={submit}>
-              <fieldset disabled={busy}>
+                  owner={owner}
+                  queue={queue}
+                >
+                  {(refresh) =>
+                    counter && (
+                      <Counter
+                        onChange={refresh}
+                        key={current.id}
+                        shop={current.id}
+                        name={current.name}
+                        role={current.role}
+                      />
+                    )
+                  }
+                </Overview>
+              </>
+            )}
+            {panel === "staff" && (
+              <aside className="dashStaff">
                 <section>
                   <h2>
-                    <Store />
-                    Business profile
+                    <Users />
+                    Join a shop
                   </h2>
-                  <div className="pair">
+                  <form onSubmit={(e) => submit(e, "join")}>
                     <label>
-                      Shop name
+                      Invitation code
                       <input
+                        name="code"
                         required
-                        maxLength={80}
-                        value={form.name}
-                        onChange={(e) => change({ name: e.target.value })}
+                        pattern="[a-f0-9]{32}"
+                        autoComplete="off"
                       />
                     </label>
-                    {choice("Category", "category", categories)}
-                    <label>
-                      Address and city
-                      <input
-                        required
-                        minLength={3}
-                        maxLength={240}
-                        value={form.address}
-                        onChange={(e) => change({ address: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      PIN code
-                      <input
-                        required
-                        inputMode="numeric"
-                        pattern="[1-9][0-9]{5}"
-                        maxLength={6}
-                        value={form.pin}
-                        onChange={(e) => change({ pin: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Shop mobile (10 digits)
-                      <input
-                        required
-                        type="tel"
-                        pattern="[6-9][0-9]{9}"
-                        maxLength={10}
-                        value={form.phone}
-                        onChange={(e) => change({ phone: e.target.value })}
-                      />
-                    </label>
-                    {choice("Menu language", "language", [
-                      "English",
-                      "Tamil",
-                      "Both",
-                    ])}
-                  </div>
+                    <button disabled={busy || dirty}>Join shop</button>
+                  </form>
+                  {current?.profile && (
+                    <form
+                      key={current.id}
+                      onSubmit={(e) => submit(e, "invite")}
+                    >
+                      <h2>
+                        <Users />
+                        Invite staff · {current.name}
+                      </h2>
+                      <label>
+                        Staff email
+                        <input
+                          name="email"
+                          type="email"
+                          maxLength={254}
+                          required
+                        />
+                      </label>
+                      <label>
+                        Role
+                        <select name="role">
+                          {["cashier", "manager", "kitchen", "accountant"].map(
+                            (r) => (
+                              <option key={r}>{r}</option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                      <button disabled={busy}>Create invite</button>
+                      {code && (
+                        <p>
+                          Share privately with this email owner. Valid once for
+                          24 hours. <code>{code}</code>
+                        </p>
+                      )}
+                    </form>
+                  )}
+                  {current?.profile && (
+                    <StaffList
+                      key={current.id + "-" + inviteRevision}
+                      shop={current}
+                      clearCode={() => setCode("")}
+                    />
+                  )}
                 </section>
-                <section>
-                  <h2>
-                    <Clock3 />
-                    Weekly schedule
-                  </h2>
-                  <p>
-                    India time · Closing before opening means the following day.
-                  </p>
-                  <div className="week">
-                    {weekdays.map((d, i) => (
+              </aside>
+            )}
+            {panel === "settings" && (!current || owner) && (
+              <div className="dashSettings">
+                <div className="dashContext">
+                  {current ? (
+                    <p>
+                      {current.name} · Payment verification:{" "}
+                      {current.verification?.replaceAll("_", " ")}
+                      {dirty ? " · Unsaved changes" : ""}
+                    </p>
+                  ) : (
+                    <p>
+                      Enter your business details below. Have an invitation?{" "}
                       <button
                         type="button"
-                        key={d}
-                        aria-pressed={form.days.includes(i)}
-                        onClick={() =>
-                          change({
-                            days: form.days.includes(i)
-                              ? form.days.filter((x) => x !== i)
-                              : [...form.days, i],
-                          })
-                        }
+                        disabled={busy}
+                        onClick={() => navigate("staff")}
                       >
-                        {d}
+                        Join a shop
                       </button>
-                    ))}
-                  </div>
-                  <div className="times">
-                    {(["opens", "closes", "reset"] as const).map((k, i) => (
-                      <label key={k}>
-                        {["Opens", "Closes", "Daily reset"][i]}
-                        <input
-                          type="time"
-                          required
-                          value={form[k]}
-                          onChange={(e) => change({ [k]: e.target.value })}
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={form.paused}
-                      onChange={(e) => change({ paused: e.target.checked })}
-                    />{" "}
-                    Pause new orders
-                  </label>
-                </section>
-                <section>
-                  <h2>
-                    <ReceiptText />
-                    Billing preferences
-                  </h2>
-                  <div className="pair">
-                    {choice("Operating mode", "mode", modes)}
-                    {choice("GST registration", "tax", [
-                      "Unregistered",
-                      "Regular",
-                      "Composition",
-                    ])}
-                    {form.tax !== "Unregistered" && (
+                    </p>
+                  )}
+                </div>
+                <form onSubmit={submit}>
+                  <fieldset disabled={busy}>
+                    <section>
+                      <h2>
+                        <Store />
+                        Business profile
+                      </h2>
+                      <div className="pair">
+                        <label>
+                          Shop name
+                          <input
+                            required
+                            maxLength={80}
+                            value={form.name}
+                            onChange={(e) => change({ name: e.target.value })}
+                          />
+                        </label>
+                        {choice("Category", "category", categories)}
+                        <label>
+                          Address and city
+                          <input
+                            required
+                            minLength={3}
+                            maxLength={240}
+                            value={form.address}
+                            onChange={(e) =>
+                              change({ address: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          PIN code
+                          <input
+                            required
+                            inputMode="numeric"
+                            pattern="[1-9][0-9]{5}"
+                            maxLength={6}
+                            value={form.pin}
+                            onChange={(e) => change({ pin: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Shop mobile (10 digits)
+                          <input
+                            required
+                            type="tel"
+                            pattern="[6-9][0-9]{9}"
+                            maxLength={10}
+                            value={form.phone}
+                            onChange={(e) => change({ phone: e.target.value })}
+                          />
+                        </label>
+                        {choice("Menu language", "language", [
+                          "English",
+                          "Tamil",
+                          "Both",
+                        ])}
+                      </div>
+                    </section>
+                    <section>
+                      <h2>
+                        <Clock3 />
+                        Weekly schedule
+                      </h2>
+                      <p>
+                        India time · Closing before opening means the following
+                        day.
+                      </p>
+                      <div className="week">
+                        {weekdays.map((d, i) => (
+                          <button
+                            type="button"
+                            key={d}
+                            aria-pressed={form.days.includes(i)}
+                            onClick={() =>
+                              change({
+                                days: form.days.includes(i)
+                                  ? form.days.filter((x) => x !== i)
+                                  : [...form.days, i],
+                              })
+                            }
+                          >
+                            {d}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="times">
+                        {(["opens", "closes", "reset"] as const).map((k, i) => (
+                          <label key={k}>
+                            {["Opens", "Closes", "Daily reset"][i]}
+                            <input
+                              type="time"
+                              required
+                              value={form[k]}
+                              onChange={(e) => change({ [k]: e.target.value })}
+                            />
+                          </label>
+                        ))}
+                      </div>
                       <label>
-                        GSTIN
                         <input
-                          value={form.gstin}
-                          required
-                          maxLength={15}
-                          pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]"
-                          onChange={(e) =>
-                            change({ gstin: e.target.value.toUpperCase() })
-                          }
-                        />
+                          type="checkbox"
+                          checked={form.paused}
+                          onChange={(e) => change({ paused: e.target.checked })}
+                        />{" "}
+                        Pause new orders
                       </label>
+                    </section>
+                    <section>
+                      <h2>
+                        <ReceiptText />
+                        Billing preferences
+                      </h2>
+                      <div className="pair">
+                        {choice("Operating mode", "mode", modes)}
+                        {choice("GST registration", "tax", [
+                          "Unregistered",
+                          "Regular",
+                          "Composition",
+                        ])}
+                        {form.tax !== "Unregistered" && (
+                          <label>
+                            GSTIN
+                            <input
+                              value={form.gstin}
+                              required
+                              maxLength={15}
+                              pattern="[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][A-Z0-9]Z[A-Z0-9]"
+                              onChange={(e) =>
+                                change({ gstin: e.target.value.toUpperCase() })
+                              }
+                            />
+                          </label>
+                        )}
+                      </div>
+                      <p>
+                        Setup only. Saving does not activate payments or
+                        validate tax registration.
+                      </p>
+                    </section>
+                    <button
+                      className="btn"
+                      disabled={!form.days.length || form.opens === form.closes}
+                    >
+                      {busy
+                        ? "Working…"
+                        : current
+                          ? "Save changes"
+                          : "Create shop"}
+                    </button>
+                    {(!form.days.length || form.opens === form.closes) && (
+                      <p>
+                        Choose at least one day and different opening and
+                        closing times.
+                      </p>
                     )}
-                  </div>
-                  <p>
-                    Setup only. Saving does not activate payments or validate
-                    tax registration.
-                  </p>
-                </section>
-                <button
-                  className="btn"
-                  disabled={!form.days.length || form.opens === form.closes}
-                >
-                  {busy ? "Working…" : current ? "Save changes" : "Create shop"}
-                </button>
-                {(!form.days.length || form.opens === form.closes) && (
-                  <p>
-                    Choose at least one day and different opening and closing
-                    times.
-                  </p>
-                )}
-              </fieldset>
-            </form>
+                  </fieldset>
+                </form>
+              </div>
+            )}
             {message && (
               <div className="notice" role="status">
                 {message}
@@ -666,7 +856,7 @@ export default function Shops() {
                 </button>
               </div>
             )}
-          </div>
+          </>
         )}
       </main>
     </div>

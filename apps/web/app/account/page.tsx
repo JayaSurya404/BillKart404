@@ -46,7 +46,7 @@ export default function Account() {
               My visits &amp; privacy
             </Link>
             <Link className="btn" href="/shops">
-              Manage shops
+              Merchant dashboard
             </Link>
             <details>
               <summary>Account ID</summary>
