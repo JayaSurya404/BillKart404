@@ -38,6 +38,8 @@ type Report = {
   can_export: boolean;
   pilot_mode: "local" | "closed" | "pilot";
   pilot_count: number;
+  capacity: number | null;
+  registration_open: boolean;
 };
 const labels: Record<string, string> = {
   shops: "All shops",
@@ -200,7 +202,7 @@ export default function Operations() {
             <small>API, PostgreSQL and Redis responded · {updated}</small>
             <p>
               {data.pilot_mode === "pilot"
-                ? `Merchant pilot · ${data.pilot_count} of 5 shops active. Only active, approved shops can take new sales.`
+                ? `Merchant pilot · ${data.pilot_count} of ${data.capacity} shops active. Registration: ${data.registration_open ? "public" : "invitation only"}. Only active, approved shops can take new sales.`
                 : data.pilot_mode === "local"
                   ? "Local development · Pilot restrictions are off."
                   : "Intake closed · New orders and bills are paused."}
@@ -310,7 +312,10 @@ export default function Operations() {
                           </button>
                         ) : (
                           <button
-                            disabled={data.pilot_count >= 5 || x.finance}
+                            disabled={
+                              data.pilot_count >= (data.capacity ?? 0) ||
+                              x.finance
+                            }
                             onClick={() => run("pilot_activate", x)}
                           >
                             Activate pilot

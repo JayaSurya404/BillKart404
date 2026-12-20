@@ -80,6 +80,7 @@ BEGIN
  PERFORM identity.pilot_operations('suspend',s,4,'',0);
  ASSERT identity.pilot_operations('approve',s,5,s::text,0)#>>'{rows,0,pilot,active}'='false';
  ASSERT EXISTS(SELECT FROM identity.plan_audit WHERE actor=a AND action='operations.pilot_activate:'||s::text);
+ UPDATE identity.pilot_policy SET public_registration=true;
  FOR i IN 1..5 LOOP
   extra:=gen_random_uuid();
   INSERT INTO identity.shops VALUES(extra,'Pilot capacity test');
@@ -88,5 +89,10 @@ BEGIN
   ASSERT identity.pilot_operations('pilot_activate',extra,1,'',0)->>'pilot_count'=i::text;
  END LOOP;
  ASSERT identity.pilot_operations('pilot_activate',s,6,'',0) ? 'conflict';
+ UPDATE identity.pilot_policy SET capacity=25;
+ ASSERT identity.pilot_operations('pilot_activate',s,6,'',0)->>'pilot_count'='6';
+ ASSERT identity.launch_ready(true);
+ UPDATE identity.pilot_policy SET capacity=5;
+ ASSERT NOT identity.launch_ready(true);
 END $$;
 ROLLBACK;

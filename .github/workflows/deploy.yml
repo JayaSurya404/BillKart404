@@ -51,6 +51,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require launch evidence for this revision
+        env:
+          APPROVED_RELEASE_SHA: ${{ vars.APPROVED_RELEASE_SHA }}
+          APPROVED_PILOT_SHA: ${{ vars.APPROVED_PILOT_SHA }}
+          APPROVED_PAYMENTS_SHA: ${{ vars.APPROVED_PAYMENTS_SHA }}
+          APPROVED_MESSAGING_SHA: ${{ vars.APPROVED_MESSAGING_SHA }}
+          APPROVED_SECURITY_SHA: ${{ vars.APPROVED_SECURITY_SHA }}
+          APPROVED_RECOVERY_SHA: ${{ vars.APPROVED_RECOVERY_SHA }}
+          APPROVED_MOBILE_SHA: ${{ vars.APPROVED_MOBILE_SHA }}
+          APPROVED_CAPACITY_SHA: ${{ vars.APPROVED_CAPACITY_SHA }}
+          APPROVED_LEGAL_SHA: ${{ vars.APPROVED_LEGAL_SHA }}
+          APPROVED_SUPPORT_SHA: ${{ vars.APPROVED_SUPPORT_SHA }}
+        run: bash infra/launch-check.sh
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}

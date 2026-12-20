@@ -178,6 +178,12 @@ async def invalid_input(request, exc):
 
 @app.exception_handler(asyncpg.CheckViolationError)
 async def sale_conflict(request, exc):
+    if exc.constraint_name == "registration_closed":
+        return JSONResponse(
+            {"detail": "Merchant registration closed"},
+            status_code=403,
+            headers={"Cache-Control": "no-store"},
+        )
     if exc.constraint_name == "pilot_closed":
         return JSONResponse(
             {"detail": "New sales unavailable"},
@@ -220,7 +226,9 @@ async def ready(response: Response):
     db, gateway, cache = await asyncio.gather(
         asyncio.wait_for(
             app.state.identity.fetchval(
-                "SELECT to_regprocedure('identity.placement(uuid,uuid,text,uuid)') IS NOT NULL"
+                "SELECT to_regprocedure('identity.placement(uuid,uuid,text,uuid)') IS NOT NULL "
+                "AND identity.launch_ready($1)",
+                app.state.settings.environment != "local",
             ),
             timeout=3,
         ),

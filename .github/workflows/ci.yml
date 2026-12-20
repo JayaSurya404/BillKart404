@@ -17,6 +17,7 @@ jobs:
       - run: terraform -chdir=infra/aws init -backend=false -input=false -lockfile=readonly
       - run: terraform -chdir=infra/aws validate
       - run: bash -n infra/release.sh
+      - run: bash tests/launch.sh
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -57,6 +58,7 @@ jobs:
       - run: docker compose exec -T postgres psql -X -U billkart -d billkart < tests/sponsorships.sql
       - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart < tests/retention.sql
       - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart < tests/pilot.sql
+      - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart < tests/launch.sql
       - run: pnpm verify
       - run: docker build -f infra/api.Dockerfile -t billkart-phase16:local .
       - run: uv run --frozen python tests/infrastructure.py
