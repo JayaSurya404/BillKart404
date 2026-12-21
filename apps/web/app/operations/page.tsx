@@ -1,7 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import Link from "next/link";
-import { Brand } from "../brand";
+import { Workspace } from "../workspace";
 import "../customers/customers.css";
 
 type Shop = {
@@ -171,192 +170,188 @@ export default function Operations() {
     return () => c.abort();
   }, []);
   return (
-    <main className="wrap crm">
-      <header>
-        <Brand />
-        <Link href="/account">Account</Link>
-      </header>
-      <small>Super Admin</small>
-      <h1>Platform overview</h1>
-      {error && <p role="alert">{error}</p>}
-      <fieldset disabled={busy}>
-        <div className="crActions">
-          <button onClick={() => run()}>
-            {busy ? "Checking…" : "Refresh"}
-          </button>
+    <Workspace page="operations">
+      <main className="wrap crm">
+        <small>Super Admin</small>
+        <h1>Platform overview</h1>
+        {error && <p role="alert">{error}</p>}
+        <fieldset disabled={busy}>
+          <div className="crActions">
+            <button onClick={() => run()}>
+              {busy ? "Checking…" : "Refresh"}
+            </button>
+            {data?.can_export && (
+              <button onClick={() => run("export")}>
+                Download platform counts
+              </button>
+            )}
+          </div>
           {data && (
             <>
-              <Link href="/plans">Subscription plans</Link>
-              <Link href="/sponsorships">Local sponsorships</Link>
-              <Link href="/campaign-review">Campaign approvals</Link>
-              {data.can_export && (
-                <button onClick={() => run("export")}>
-                  Download platform counts
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        {data && (
-          <>
-            <small>API, PostgreSQL and Redis responded · {updated}</small>
-            <p>
-              {data.pilot_mode === "pilot"
-                ? `Merchant pilot · ${data.pilot_count} of ${data.capacity} shops active. Registration: ${data.registration_open ? "public" : "invitation only"}. Only active, approved shops can take new sales.`
-                : data.pilot_mode === "local"
-                  ? "Local development · Pilot restrictions are off."
-                  : "Intake closed · New orders and bills are paused."}
-            </p>
-            <div className="crStats">
-              {Object.entries(labels).map(([key, label]) => (
-                <section key={key}>
-                  <small>{label}</small>
-                  <strong>{data.summary[key]}</strong>
-                </section>
-              ))}
-            </div>
-            <section>
-              <h2>Merchant directory</h2>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void run(
-                    "list",
-                    undefined,
-                    0,
-                    String(
-                      new FormData(e.currentTarget).get("term") ?? "",
-                    ).trim(),
-                  );
-                }}
-              >
-                <label>
-                  Shop name or ID
-                  <input name="term" maxLength={80} defaultValue={search} />
-                </label>
-                <button>Search</button>
-              </form>
-              <small>
-                Unreviewed shops can trade. Suspension blocks new sales and
-                stops pending promotions. Existing orders and refunds remain
-                available.
+              <small className="systemCheck">
+                API, PostgreSQL and Redis responded · {updated}
               </small>
-              {!data.rows.length && <p>No matching merchants.</p>}
-              {data.rows.map((x) => (
-                <article className="crRow" key={x.id}>
-                  <div>
-                    <small>
-                      {x.state.toUpperCase()} · {x.members} members ·{" "}
-                      {x.requests} campaign requests
-                    </small>
-                    <h2>{x.name}</h2>
-                    <small>{x.id}</small>
-                    <p>
-                      {x.plan ?? "Starter"} · {x.access}
-                      {x.until_at ? " · Period ends " + time(x.until_at) : ""}
-                    </p>
-                    <p>
-                      Flags · Gateway {x.gateway_flags} · Books {x.book_flags} ·
-                      Payout {x.payout_flags} · Refund {x.refund_flags}
-                    </p>
-                    {x.pilot && (
-                      <section>
-                        <h3>
-                          Pilot · {x.pilot.active ? "Enrolled" : "Paused"}
-                        </h3>
-                        <small>
-                          Orders created since {time(x.pilot.started)}
-                        </small>
-                        <p>
-                          {x.pilot.orders} orders · {x.pilot.paid} paid ·{" "}
-                          {x.pilot.gateway} gateway captures
-                        </p>
-                        <p>
-                          Gross ₹{(x.pilot.gross / 100).toFixed(2)} · Processed
-                          refunds ₹{(x.pilot.refunded / 100).toFixed(2)}
-                        </p>
-                      </section>
-                    )}
-                    <details>
-                      <summary>Recent CRM access</summary>
-                      {x.activity?.map((e, i) => (
-                        <p key={i}>
-                          {e.action} · {time(e.recorded)}
-                          <small>Actor {e.actor}</small>
-                        </p>
-                      )) ?? <p>No recorded access.</p>}
-                    </details>
-                    <div className="crActions">
-                      <button
-                        onClick={() => run(x.support ? "close" : "open", x)}
-                      >
-                        {x.support ? "Close support case" : "Open support case"}
-                      </button>
-                      <button
-                        onClick={() =>
-                          run(x.finance ? "clear" : "investigate", x)
-                        }
-                      >
-                        {x.finance
-                          ? "Close finance review"
-                          : "Start finance review"}
-                      </button>
-                      {data.pilot_mode === "pilot" &&
-                        x.state === "approved" &&
-                        (x.pilot?.active ? (
+              <p>
+                {data.pilot_mode === "pilot"
+                  ? `Merchant pilot · ${data.pilot_count} of ${data.capacity} shops active. Registration: ${data.registration_open ? "public" : "invitation only"}. Only active, approved shops can take new sales.`
+                  : data.pilot_mode === "local"
+                    ? "Local development · Pilot restrictions are off."
+                    : "Intake closed · New orders and bills are paused."}
+              </p>
+              <div className="crStats">
+                {Object.entries(labels).map(([key, label]) => (
+                  <section key={key}>
+                    <small>{label}</small>
+                    <strong>{data.summary[key]}</strong>
+                  </section>
+                ))}
+              </div>
+              <section>
+                <h2>Merchant directory</h2>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void run(
+                      "list",
+                      undefined,
+                      0,
+                      String(
+                        new FormData(e.currentTarget).get("term") ?? "",
+                      ).trim(),
+                    );
+                  }}
+                >
+                  <label>
+                    Shop name or ID
+                    <input name="term" maxLength={80} defaultValue={search} />
+                  </label>
+                  <button>Search</button>
+                </form>
+                <small>
+                  Unreviewed shops can trade. Suspension blocks new sales and
+                  stops pending promotions. Existing orders and refunds remain
+                  available.
+                </small>
+                {!data.rows.length && <p>No matching merchants.</p>}
+                {data.rows.map((x) => (
+                  <article className="crRow" key={x.id}>
+                    <div>
+                      <small>
+                        {x.state.toUpperCase()} · {x.members} members ·{" "}
+                        {x.requests} campaign requests
+                      </small>
+                      <h2>{x.name}</h2>
+                      <small>{x.id}</small>
+                      <p>
+                        {x.plan ?? "Starter"} · {x.access}
+                        {x.until_at ? " · Period ends " + time(x.until_at) : ""}
+                      </p>
+                      <p>
+                        Flags · Gateway {x.gateway_flags} · Books {x.book_flags}{" "}
+                        · Payout {x.payout_flags} · Refund {x.refund_flags}
+                      </p>
+                      {x.pilot && (
+                        <section>
+                          <h3>
+                            Pilot · {x.pilot.active ? "Enrolled" : "Paused"}
+                          </h3>
+                          <small>
+                            Orders created since {time(x.pilot.started)}
+                          </small>
+                          <p>
+                            {x.pilot.orders} orders · {x.pilot.paid} paid ·{" "}
+                            {x.pilot.gateway} gateway captures
+                          </p>
+                          <p>
+                            Gross ₹{(x.pilot.gross / 100).toFixed(2)} ·
+                            Processed refunds ₹
+                            {(x.pilot.refunded / 100).toFixed(2)}
+                          </p>
+                        </section>
+                      )}
+                      <details>
+                        <summary>Recent CRM access</summary>
+                        {x.activity?.map((e, i) => (
+                          <p key={i}>
+                            {e.action} · {time(e.recorded)}
+                            <small>Actor {e.actor}</small>
+                          </p>
+                        )) ?? <p>No recorded access.</p>}
+                      </details>
+                      <div className="crActions">
+                        <button
+                          onClick={() => run(x.support ? "close" : "open", x)}
+                        >
+                          {x.support
+                            ? "Close support case"
+                            : "Open support case"}
+                        </button>
+                        <button
+                          onClick={() =>
+                            run(x.finance ? "clear" : "investigate", x)
+                          }
+                        >
+                          {x.finance
+                            ? "Close finance review"
+                            : "Start finance review"}
+                        </button>
+                        {data.pilot_mode === "pilot" &&
+                          x.state === "approved" &&
+                          (x.pilot?.active ? (
+                            <button
+                              className="danger"
+                              onClick={() => run("pilot_pause", x)}
+                            >
+                              Pause pilot sales
+                            </button>
+                          ) : (
+                            <button
+                              disabled={
+                                data.pilot_count >= (data.capacity ?? 0) ||
+                                x.finance
+                              }
+                              onClick={() => run("pilot_activate", x)}
+                            >
+                              Activate pilot
+                            </button>
+                          ))}
+                        {x.state !== "approved" && (
+                          <button onClick={() => run("approve", x)}>
+                            {x.state === "suspended" ? "Reinstate" : "Approve"}
+                          </button>
+                        )}
+                        {x.state !== "suspended" && (
                           <button
                             className="danger"
-                            onClick={() => run("pilot_pause", x)}
+                            onClick={() => run("suspend", x)}
                           >
-                            Pause pilot sales
+                            Suspend
                           </button>
-                        ) : (
-                          <button
-                            disabled={
-                              data.pilot_count >= (data.capacity ?? 0) ||
-                              x.finance
-                            }
-                            onClick={() => run("pilot_activate", x)}
-                          >
-                            Activate pilot
-                          </button>
-                        ))}
-                      {x.state !== "approved" && (
-                        <button onClick={() => run("approve", x)}>
-                          {x.state === "suspended" ? "Reinstate" : "Approve"}
-                        </button>
-                      )}
-                      {x.state !== "suspended" && (
-                        <button
-                          className="danger"
-                          onClick={() => run("suspend", x)}
-                        >
-                          Suspend
-                        </button>
-                      )}
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </article>
-              ))}
-              <div className="crActions">
-                <button
-                  disabled={!offset}
-                  onClick={() => run("list", undefined, offset - 20)}
-                >
-                  Previous
-                </button>
-                Page {offset / 20 + 1}
-                <button
-                  disabled={!data.more}
-                  onClick={() => run("list", undefined, offset + 20)}
-                >
-                  Next
-                </button>
-              </div>
-            </section>
-          </>
-        )}
-      </fieldset>
-    </main>
+                  </article>
+                ))}
+                <div className="crActions">
+                  <button
+                    disabled={!offset}
+                    onClick={() => run("list", undefined, offset - 20)}
+                  >
+                    Previous
+                  </button>
+                  Page {offset / 20 + 1}
+                  <button
+                    disabled={!data.more}
+                    onClick={() => run("list", undefined, offset + 20)}
+                  >
+                    Next
+                  </button>
+                </div>
+              </section>
+            </>
+          )}
+        </fieldset>
+      </main>
+    </Workspace>
   );
 }

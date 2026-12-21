@@ -190,3 +190,175 @@
   font-size: 56px;
   line-height: 1.2;
 }
+
+.guestMenu {
+  width: min(92%, 960px);
+  color: #102d2c;
+}
+.guestMenu .guestBar {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.guestMenu .guestBar button {
+  white-space: nowrap;
+  flex: none;
+  margin-left: auto;
+}
+.guestBar strong,
+.menuEmpty strong {
+  font-size: 16px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.guestMenu .shopSign {
+  background: linear-gradient(110deg, #073b33, #007f60);
+  border-radius: 20px;
+}
+.guestMenu .shopSign h2 {
+  color: white;
+  font-size: clamp(24px, 4vw, 34px);
+  margin: 8px 0;
+}
+.guestMenu .filters button {
+  border-radius: 13px;
+}
+.guestMenu .productGroup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+  gap: 12px;
+}
+.guestMenu .productGroup h2 {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.productGroup h2 span {
+  color: #006c50;
+  background: #dff5eb;
+  border-radius: 10px;
+  font-size: 13px;
+  padding: 3px 9px;
+}
+.guestMenu .foodLine,
+.menuEmpty {
+  background: white;
+  border: 1px solid #dbe9e3;
+  border-radius: 17px;
+  padding: 16px;
+  align-items: center;
+}
+.guestMenu .foodLine {
+  flex-wrap: wrap;
+}
+.guestMenu .foodInfo {
+  flex: 1 1 125px;
+}
+.guestMenu .dishPrice {
+  margin-left: auto;
+  max-width: 100%;
+}
+.menuEmpty {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 34px 16px;
+  margin-top: 10px;
+}
+.menuEmpty span {
+  color: #4b645f;
+  font-size: 14px;
+}
+.guestMenu .cartDock {
+  border-radius: 16px;
+  background: #00694e;
+  box-shadow: 0 6px 24px #073c3433;
+}
+.guestMenu .cartSheet {
+  padding-inline: clamp(14px, 4vw, 25px);
+  background: white;
+}
+.cartSheet .cartHead:first-child {
+  z-index: 1;
+  border-bottom: 1px solid var(--line);
+}
+.cartProgress,
+.receiptTitle {
+  font-weight: 800;
+  font-size: 13px;
+  color: #00654b;
+  margin-top: 12px;
+}
+.cartSheet .choices {
+  background: #f5faf8;
+  padding: 16px;
+}
+.cartSheet .cartLine {
+  font-variant-numeric: tabular-nums;
+}
+.cartSheet [role="status"]:not(:empty) {
+  padding: 12px;
+  background: #edf7f3;
+  border-radius: 12px;
+}
+.cartSheet [role="alert"] {
+  color: #902d22;
+}
+.guestMenu .cashTicket {
+  max-width: 620px;
+  margin: 10px auto 25px;
+  border: 1px solid #cfe4db;
+  border-top: 5px solid #007858;
+  box-shadow: 0 8px 22px #073c340a;
+}
+.cashTicket .receiptTitle {
+  margin: 0 0 8px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.receiptSummary {
+  margin-block: 14px;
+  padding-block: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  border-block: 1px dashed #a2c2b8;
+  font-variant-numeric: tabular-nums;
+}
+.receiptSummary small {
+  display: block;
+  color: #4b645f;
+}
+.receiptSummary b {
+  font-size: 19px;
+}
+.suite-counter .guestMenu {
+  width: 100%;
+  max-width: none;
+}
+.suite-counter .guestBar {
+  padding: 4px 0 14px;
+}
+.suite-counter .shopSign {
+  padding: 18px 24px;
+}
+.suite-counter .shopSign .signLabel {
+  display: none;
+}
+.suite-counter .shopSign h2 {
+  margin: 0 0 8px;
+}
+@media (min-width: 941px) {
+  .suite-counter .cartDock {
+    left: calc(50% + 125px);
+    width: min(60%, 680px);
+  }
+}
+@media (max-width: 400px) {
+  .guestMenu .foodLine {
+    padding: 12px;
+    gap: 8px;
+  }
+}

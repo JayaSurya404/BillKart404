@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useShops } from "../workspace";
+import { Store, ShieldCheck, ChevronRight, Eye, LogOut } from "lucide-react";
 import { Brand } from "../brand";
 import { Factor } from "./factor";
 import Link from "next/link";
@@ -12,6 +14,7 @@ type Profile = {
 export default function Account() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [error, setError] = useState(false);
+  const shops = useShops(!!profile);
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
@@ -35,48 +38,102 @@ export default function Account() {
     return () => controller.abort();
   }, []);
   return (
-    <main className="center">
-      <article className="auth">
-        <Brand />
-        <h1>My account</h1>
-        {profile ? (
-          <>
-            <p>Signed in as {profile.email}</p>
-            <Link className="btn secondary" href="/my-privacy">
-              My visits &amp; privacy
-            </Link>
-            <Link className="btn" href="/shops">
-              Merchant dashboard
-            </Link>
+    <main className="profilePage">
+      <header>
+        <Link href="/">
+          <Brand />
+        </Link>
+        <Link href="/shops">Dashboard →</Link>
+      </header>
+      <div className="profileHero">
+        <div>
+          <small>PERSONAL WORKSPACE</small>
+          <h1>My account</h1>
+          {profile && <div>{profile.email}</div>}
+        </div>
+        {profile && (
+          <Link className="btn small" href="/shops">
+            Merchant dashboard <ChevronRight size={17} />
+          </Link>
+        )}
+      </div>
+      {profile ? (
+        <div className="profileGrid">
+          <div>
+            <section>
+              <h2>
+                <Store /> My shops
+              </h2>
+              {profile.memberships.length ? (
+                profile.memberships.map((m) => {
+                  const shop = shops?.find((x) => x.id === m.shop_id);
+                  return (
+                    <Link
+                      className="member"
+                      key={m.shop_id}
+                      href={"/shops?shop=" + encodeURIComponent(m.shop_id)}
+                    >
+                      <span>
+                        {shop?.name ?? (shops ? "Open shop" : "Loading shop…")}
+                      </span>
+                      <small>{m.role}</small>
+                      <ChevronRight size={17} />
+                    </Link>
+                  );
+                })
+              ) : (
+                <>
+                  <p>No shop assigned yet.</p>
+                  <Link className="member" href="/shops">
+                    Set up or join a shop <ChevronRight />
+                  </Link>
+                </>
+              )}
+            </section>
+            <section>
+              <h2>
+                <Eye /> Privacy
+              </h2>
+              <p>Review saved visits and manage what you share with shops.</p>
+              <Link className="member" href="/my-privacy">
+                My visits &amp; privacy <ChevronRight size={17} />
+              </Link>
+            </section>
+          </div>
+          <section>
+            <h2>
+              <ShieldCheck /> Security
+            </h2>
+            {profile.mfa ? (
+              <p>Authenticator verified</p>
+            ) : (
+              <>
+                <p>Verify your identity for protected actions.</p>
+                <Factor />
+              </>
+            )}
             <details>
               <summary>Account ID</summary>
               <code>{profile.id}</code>
             </details>
-            {profile.mfa ? <p>Authenticator verified</p> : <Factor />}
-            {profile.memberships.length ? (
-              profile.memberships.map((m) => (
-                <p key={m.shop_id}>
-                  {m.shop_id} · {m.role}
-                </p>
-              ))
-            ) : (
-              <p>No shop assigned yet.</p>
-            )}
             <form method="post" action="/auth/refresh">
               <button className="btn secondary">Refresh session</button>
             </form>
-          </>
-        ) : (
-          <p role="status">
-            {error
-              ? "Account verification unavailable. Please retry."
-              : "Checking your session…"}
-          </p>
-        )}
-        <form action="/auth/logout" method="post">
-          <button className="btn">Sign out</button>
-        </form>
-      </article>
+          </section>
+        </div>
+      ) : (
+        <p role="status">
+          {error
+            ? "Account verification unavailable. Please retry."
+            : "Checking your session…"}
+        </p>
+      )}
+      <form action="/auth/logout" method="post">
+        <button className="btn secondary">
+          <LogOut size={17} />
+          Sign out
+        </button>
+      </form>
     </main>
   );
 }

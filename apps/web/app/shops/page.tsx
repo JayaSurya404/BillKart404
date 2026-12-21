@@ -5,18 +5,9 @@ import { Overview } from "./overview";
 import { Shopfront } from "./shopfront";
 import {
   ArrowLeft,
-  Menu,
-  X,
-  ChevronDown,
-  ChevronRight,
-  LayoutDashboard,
   ChefHat,
   QrCode,
   Wallet,
-  Contact,
-  Megaphone,
-  CreditCard,
-  Settings,
   Plus,
   CircleUserRound,
   Store,
@@ -24,7 +15,7 @@ import {
   ReceiptText,
   Users,
 } from "lucide-react";
-import { Brand } from "../brand";
+import { Navigation } from "./navigation";
 import "./shops.css";
 import "./dashboard.css";
 import { Counter } from "./counter";
@@ -244,9 +235,13 @@ export default function Shops() {
   const [code, setCode] = useState("");
   const [inviteRevision, bumpInvites] = useState(0);
   const [dirty, setDirty] = useState(false);
+  const [previousShop, rememberShop] = useState<string>();
   const current = list?.find((item) => item.id === form.id);
+  const backTo =
+    current ?? list?.find((x) => x.id === previousShop) ?? list?.[0];
   function select(item?: Entry) {
     if (item) {
+      rememberShop(item.id);
       try {
         sessionStorage.setItem("billkart.activeShop", item.id);
       } catch {
@@ -272,12 +267,24 @@ export default function Shops() {
           } catch {
             /* Storage may be disabled. */
           }
-          select(
+          const query = new URLSearchParams(location.search);
+          const requested = query.get("shop");
+          const item =
+            entries.find((x) => x.id === requested) ??
             entries.find((x) => x.id === preferred) ??
-              entries.find((x) => x.profile) ??
-              entries[0],
-          );
-          if (!entries.length) setPanel("settings");
+            entries.find((x) => x.profile) ??
+            entries[0];
+          const view = query.get("view");
+          if (view === "new") rememberShop(item?.id);
+          select(view === "new" ? undefined : item);
+          if (view === "staff" && (!requested || item?.id === requested))
+            setPanel("staff");
+          else if (
+            !entries.length ||
+            view === "new" ||
+            (view === "settings" && item?.profile && item.id === requested)
+          )
+            setPanel("settings");
         }
       })
       .catch(() => {
@@ -317,6 +324,13 @@ export default function Shops() {
           entries[0];
         select(selected);
         setPanel(selected ? "overview" : "settings");
+        history.replaceState(
+          history.state,
+          "",
+          selected
+            ? "/shops?shop=" + encodeURIComponent(selected.id)
+            : "/shops",
+        );
         setMessage(action ? "Staff membership added." : "Shop saved.");
       }
     } catch (e) {
@@ -364,31 +378,23 @@ export default function Shops() {
   function discard() {
     return !dirty || confirm("Discard unsaved changes?");
   }
-  function navigate(next: Panel, item = current) {
+  function navigate(next: Panel | "new", item = current) {
     if (busy || !discard()) return;
-    select(item);
-    setPanel(next);
+    const query = new URLSearchParams();
+    if (item) query.set("shop", item.id);
+    if (next !== "overview") query.set("view", next);
+    history.replaceState(
+      history.state,
+      "",
+      query.size ? "/shops?" + query : "/shops",
+    );
+    select(next === "new" ? undefined : item);
+    setPanel(next === "new" ? "settings" : next);
     toggle(false);
     window.scrollTo(0, 0);
   }
   function leave(event: React.MouseEvent) {
     if (busy || !discard()) event.preventDefault();
-  }
-  function tab(id: Panel, label: string, Icon: typeof Store) {
-    return (
-      <button
-        type="button"
-        disabled={busy}
-        aria-current={panel === id ? "page" : undefined}
-        onClick={() => {
-          if (id !== panel) navigate(id);
-          else toggle(false);
-        }}
-      >
-        <Icon size={19} />
-        {label}
-      </button>
-    );
   }
   function go(path: string, label: string, Icon: typeof Store) {
     return (
@@ -400,103 +406,16 @@ export default function Shops() {
   }
   return (
     <div className="merchant dashboard">
-      <header className="dashMobile">
-        <Link onClick={leave} href="/">
-          <Brand />
-        </Link>
-        <button
-          type="button"
-          aria-label={expanded ? "Close navigation" : "Open navigation"}
-          aria-controls="shopNav"
-          aria-expanded={expanded}
-          onClick={() => toggle(!expanded)}
-        >
-          {expanded ? <X /> : <Menu />}
-        </button>
-      </header>
-      <div className={"dashSide" + (expanded ? " expanded" : "")} id="shopNav">
-        <Link className="dashBrand" onClick={leave} href="/">
-          <Brand />
-        </Link>
-        {list && (
-          <>
-            {list.length > 0 && (
-              <label className="shopPicker">
-                <Store size={20} />
-                <select
-                  value={current?.id ?? ""}
-                  aria-label="Switch shop"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const item = list.find((x) => x.id === e.target.value);
-                    if (item) navigate("overview", item);
-                  }}
-                >
-                  {!current && (
-                    <option value="" disabled>
-                      Select a shop
-                    </option>
-                  )}
-                  {list.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name} · {x.role}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={16} />
-              </label>
-            )}
-            <nav aria-label="Merchant navigation">
-              {current && (
-                <>
-                  <small>Workspace</small>
-                  {tab("overview", "Dashboard", LayoutDashboard)}
-                  {owner && go("billing", "Billing & services", ReceiptText)}
-                  {queue && go("kitchen", "Kitchen queue", ChefHat)}
-                  {owner && go("menu", "Products & QR", QrCode)}
-                  {(owner || current.role === "accountant") &&
-                    go("finance", "Finance", Wallet)}
-                  {owner && (
-                    <>
-                      <small>Business</small>
-                      {go("customers", "Customers", Contact)}
-                      {go("campaigns", "Campaigns", Megaphone)}
-                      {go("subscription", "Subscription", CreditCard)}
-                    </>
-                  )}
-                </>
-              )}
-              <small>Manage</small>
-              {(owner || !current) &&
-                tab(
-                  "settings",
-                  current ? "Shop settings" : "Shop setup",
-                  Settings,
-                )}
-              {tab("staff", owner ? "Staff access" : "Join a shop", Users)}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  if (discard()) {
-                    select();
-                    setPanel("settings");
-                    toggle(false);
-                    window.scrollTo(0, 0);
-                  }
-                }}
-              >
-                <Plus size={19} />
-                New shop
-              </button>
-            </nav>
-          </>
-        )}
-        <Link className="dashAccount" onClick={leave} href="/account">
-          <CircleUserRound size={20} />
-          My account <ChevronRight size={15} />
-        </Link>
-      </div>
+      <Navigation
+        panel={panel}
+        current={current}
+        list={list}
+        busy={busy}
+        expanded={expanded}
+        toggle={toggle}
+        navigate={navigate}
+        leave={leave}
+      />
       <main className="workspace dashMain">
         {!list ? (
           <div className="dashState" role="status">
@@ -519,11 +438,11 @@ export default function Shops() {
                       ? "Shop settings"
                       : "Set up your shop"}
               </h1>
-              {current && panel !== "overview" ? (
+              {backTo && panel !== "overview" ? (
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => navigate("overview")}
+                  onClick={() => navigate("overview", backTo)}
                 >
                   <ArrowLeft size={16} /> Dashboard
                 </button>
@@ -571,7 +490,7 @@ export default function Shops() {
                         New counter bill
                       </Link>
                     )}
-                    {owner && go("menu", "Manage menu", QrCode)}
+                    {owner && go("menu", "Products & QR", QrCode)}
                     {!counter &&
                       queue &&
                       go("kitchen", "Kitchen queue", ChefHat)}
@@ -602,6 +521,17 @@ export default function Shops() {
             )}
             {panel === "staff" && (
               <aside className="dashStaff">
+                <div className="teamIntro">
+                  <Users size={24} />
+                  <div>
+                    <strong>{owner ? current?.name : "Join a team"}</strong>
+                    <p>
+                      {owner
+                        ? "Invite people by role and review current access."
+                        : "Use the private invitation from your shop owner."}
+                    </p>
+                  </div>
+                </div>
                 <section>
                   <h2>
                     <Users />
@@ -695,6 +625,10 @@ export default function Shops() {
                         <Store />
                         Business profile
                       </h2>
+                      <p>
+                        Use the details customers should see on your menu and
+                        receipts.
+                      </p>
                       <div className="pair">
                         <label>
                           Shop name
@@ -750,11 +684,11 @@ export default function Shops() {
                     <section>
                       <h2>
                         <Clock3 />
-                        Weekly schedule
+                        Opening hours
                       </h2>
                       <p>
-                        India time · Closing before opening means the following
-                        day.
+                        Select your working days. Times are in IST. An earlier
+                        closing time means the next day.
                       </p>
                       <div className="week">
                         {weekdays.map((d, i) => (
@@ -799,7 +733,7 @@ export default function Shops() {
                     <section>
                       <h2>
                         <ReceiptText />
-                        Billing preferences
+                        Billing & tax
                       </h2>
                       <div className="pair">
                         {choice("Operating mode", "mode", modes)}

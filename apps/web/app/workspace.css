@@ -1,0 +1,409 @@
+/* Shared work surfaces */
+.suiteBody {
+  min-width: 0;
+  width: min(100%, 1390px);
+  margin-inline: auto;
+  padding: 0 clamp(18px, 3vw, 52px) 40px;
+}
+.suite .dashMobile {
+  justify-content: space-between;
+}
+.suite .suiteBody main.wrap {
+  width: 100%;
+  max-width: none;
+  margin: 0 auto;
+}
+.suiteTrail,
+.suiteTrail a,
+.profilePage header,
+.profileHero,
+.profileGrid h2,
+.member,
+.teamIntro {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.suiteTrail {
+  min-height: 76px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 650;
+}
+.suiteTrail > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #4b6861;
+}
+.suiteTrail a:last-child {
+  margin-left: auto;
+  background: white;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.suiteTrail > *:not(span) {
+  flex: none;
+}
+.suite .suiteBody h1,
+.profileHero h1 {
+  font-size: clamp(27px, 3vw, 37px);
+  letter-spacing: -0.05em;
+  line-height: 1.22;
+  margin: 5px 0 14px;
+}
+.suite .suiteBody h2,
+.profilePage h2 {
+  font-size: 20px;
+  letter-spacing: -0.035em;
+}
+.suite .suiteBody :is(.queueTop, .finTitle, .menuTitle, .billRow:first-child) {
+  margin-top: 0;
+  padding-top: 0;
+}
+.suite
+  .suiteBody
+  :is(.menuTitle strong, .queueTop small, .finTitle small, .crm > small) {
+  font-size: 12px;
+  letter-spacing: 0.065em;
+  text-transform: uppercase;
+  color: #00694e;
+  font-weight: 800;
+}
+.suiteBody :is(.crm, .finance, .billing, .catalog, .kitchen) {
+  font-size: 15px;
+}
+.suiteBody
+  :is(.crm, .finance, .billing, .catalog)
+  :is(section, form, details, .finGrid > div),
+.profileGrid section,
+.suiteBody .lanes article {
+  box-shadow: 0 3px 12px #102d2c04;
+}
+.suiteBody :is(button, input, select, textarea),
+.profilePage input {
+  max-width: 100%;
+  min-width: 0;
+  accent-color: var(--green);
+}
+.suiteBody :is(button, summary),
+.profileGrid summary {
+  min-height: 42px;
+  cursor: pointer;
+}
+.suiteBody :is(input, select, textarea):focus-visible,
+.profilePage input:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.suiteBody button:disabled {
+  cursor: default;
+}
+.suiteBody :is(.crm, .finance) [role="alert"],
+.profilePage [role="alert"] {
+  border: 1px solid #f3d5bc;
+  background: #fff6eb;
+  color: #803512;
+  border-radius: 12px;
+  padding: 14px;
+}
+.suiteBody .crm > p:first-of-type:not([role]) {
+  color: #415f59;
+  max-width: 72ch;
+  margin: 4px 0 22px;
+}
+.suiteBody .crm :is(.crStats section, .crStats > div),
+.suiteBody .finGrid > div {
+  background: white;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  padding: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.suiteBody :is(.crm .crStats section:first-child, .finGrid > div:first-child) {
+  background: linear-gradient(125deg, #093e35, #006f54);
+  color: white;
+}
+.suiteBody
+  :is(.crm .crStats section:first-child, .finGrid > div:first-child)
+  :is(small, strong) {
+  color: white;
+}
+.suiteBody :is(.finRow, .crRow) {
+  padding: 18px 0;
+  margin: 0;
+}
+.suiteBody :is(.crRow, .finRow) > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.suiteBody .crm summary {
+  justify-content: space-between;
+  color: #00694e;
+}
+.suiteBody .crm details {
+  border: 1px solid var(--line);
+  padding: 8px 16px;
+  border-radius: 14px;
+  background: white;
+}
+.suiteBody .billing > nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border: 1px solid var(--line);
+  background: white;
+  padding: 6px;
+  gap: 6px;
+  border-radius: 16px;
+  margin: 18px 0;
+}
+.suiteBody .billing > nav button:not([aria-pressed="true"]):not(:hover) {
+  border-color: transparent;
+}
+.suiteBody .billing .pick {
+  border-radius: 10px;
+  margin: 4px 0;
+}
+.suiteBody .billing .split > * {
+  min-width: 0;
+}
+.suiteBody .billing .paper {
+  border-top: 4px solid var(--green);
+}
+.suiteBody .lanes section {
+  border: 1px solid var(--line);
+  border-top: 4px solid #e69c32;
+  border-radius: 18px;
+}
+.suiteBody .lanes section:nth-child(2) {
+  border-top-color: #4d87b8;
+}
+.suiteBody .lanes section:last-child {
+  border-top-color: #008467;
+}
+.suiteBody .lanes h2 span {
+  border-radius: 10px;
+  background: #ffffffbd;
+  padding: 4px 10px;
+  color: var(--ink);
+}
+.suiteBody .lanes article {
+  border-radius: 14px;
+}
+.suiteBody .catalog .empty {
+  background: white;
+  border: 1px dashed #b6d6ca;
+  border-radius: 18px;
+  padding: 38px 18px;
+}
+.suiteBody .catalog .dish {
+  gap: 12px;
+}
+.suiteBody .catalog .menuTools {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px;
+  margin-top: 18px;
+}
+.suiteBody .catalog .find {
+  flex: 1 1 200px;
+}
+.suiteBody .catalog .find input {
+  width: 100%;
+}
+.suiteBody .catalog .variant {
+  background: #f5faf8;
+  border-color: var(--line);
+}
+.suiteBody .catalog .stock {
+  border-radius: 20px;
+}
+.suiteBody .catalog .sold {
+  color: #8e3523;
+  background: #fff1eb;
+}
+.suiteBody .crm .profileSearch {
+  width: 100%;
+  margin-top: 14px;
+}
+.suiteBody .crm .profileSearch input {
+  width: 100%;
+  margin-top: 6px;
+}
+@media (max-width: 740px) {
+  .suiteBody .billing > nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .suiteTrail {
+    min-height: 58px;
+    margin-bottom: 18px;
+    font-size: 13px;
+  }
+  .suiteTrail a:last-child span {
+    display: none;
+  }
+  .suiteBody .crm .crStats,
+  .suiteBody .finance .finGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .suiteBody .crm .crStats section,
+  .suiteBody .finance .finGrid > div {
+    padding: 12px;
+  }
+  .suiteBody :is(input, select, textarea) {
+    font-size: 16px;
+  }
+}
+
+.adminSuite .crm fieldset small {
+  text-transform: none;
+  letter-spacing: normal;
+  font-weight: 550;
+  line-height: 1.55;
+}
+.adminSuite .crm .crStats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 20px;
+}
+.adminSuite .crm .crStats small {
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.adminSuite .crm .crStats strong {
+  line-height: 1.2;
+}
+.adminSuite .crm .systemCheck,
+.adminSuite .crm fieldset > p[role="status"] {
+  border-left: 3px solid #168467;
+  padding: 8px 12px;
+  background: #e7f5ef;
+  color: #18463b;
+  margin: 12px 0;
+}
+.adminSuite .crm .crActions {
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+.adminSuite .crm .danger {
+  color: #922e22;
+  background: #fff8f6;
+  border-color: #e9bdb8;
+}
+.adminSuite .crm button.danger:hover:enabled {
+  background: #8a2c21;
+  color: white;
+}
+.adminSuite .crm article.crRow {
+  padding: 18px;
+  margin-top: 16px;
+  background: #f8fbfa;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.adminSuite .crm article.crRow h2 {
+  margin-top: 6px;
+}
+.adminSuite .crm article.crRow .crActions {
+  margin: 6px 0;
+}
+.adminSuite .crm form label {
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 650;
+  font-size: 14px;
+}
+.adminSuite .crm form input:not([type="checkbox"]) {
+  margin-top: 6px;
+  border-color: #abc6bb;
+  background: white;
+  color: var(--ink);
+  width: 100%;
+  font-weight: 500;
+}
+.adminSuite .crm form input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  margin: 0;
+}
+.adminSuite .crm form label:has(input[type="checkbox"]) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+}
+:is(.suite-sponsorships, .suite-plans) .crm form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 22px;
+  margin: 20px 0 0;
+}
+.suite-sponsorships .crm form label:has(input[name="details"]),
+:is(.suite-sponsorships, .suite-plans) .crm form button {
+  grid-column: 1/-1;
+}
+:is(.suite-sponsorships, .suite-plans) .crm form button {
+  justify-self: start;
+  background: var(--green);
+  color: white;
+  border-color: transparent;
+}
+.adminSuite .crm .crRow:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+@media (max-width: 700px) {
+  .adminSuite .crm .crStats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  :is(.suite-sponsorships, .suite-plans) .crm form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .adminSuite .crm form input:not([type="checkbox"]) {
+    font-size: 16px;
+  }
+  .adminSuite .crm form button,
+  .adminSuite .crm form label {
+    width: 100%;
+  }
+  .adminSuite .crm article.crRow {
+    padding: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .adminSuite .crm .crStats {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .adminSuite .crm .crStats section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .adminSuite .crm .crStats small {
+    margin: 0;
+  }
+  .adminSuite .crm .crStats strong {
+    font-size: 22px;
+  }
+}
+@media print {
+  .suite .dashSide,
+  .suite .dashMobile,
+  .suite .suiteTrail {
+    display: none;
+  }
+  .suite,
+  .suiteBody {
+    display: block;
+    background: white;
+    padding: 0;
+  }
+}

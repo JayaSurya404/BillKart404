@@ -1,8 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { ArrowLeft, RefreshCw, Wallet, AlertCircle } from "lucide-react";
-import { Brand } from "../brand";
+
+import { RefreshCw, Wallet, AlertCircle } from "lucide-react";
+import { Workspace } from "../workspace";
 import "./finance.css";
 
 type Order = {
@@ -184,245 +184,243 @@ export default function Finance() {
     }
   }
   return (
-    <main className="finance wrap">
-      <header>
-        <Brand />
-        <Link href="/shops">
-          <ArrowLeft size={16} /> Shops
-        </Link>
-      </header>
-      <div className="finTitle">
-        <div>
-          <small>{data?.shop ?? "Merchant"} · All time · IST</small>
-          <h1>Finance</h1>
-        </div>
-        <button onClick={() => load(offset)} disabled={busy}>
-          <RefreshCw size={16} />
-          {busy ? "Checking…" : "Refresh"}
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {message && <p role="status">{message}</p>}
-      {data && (
-        <>
-          <div className="finGrid">
-            {[
-              ["Gross sales", data.gross],
-              ["Refunded", data.refunds],
-              ["Net cash", data.cash],
-              ["Test UPI before fees", data.upi],
-              ["Test card before fees", data.card],
-              ["External UPI", data.external_upi],
-              ["External card", data.external_card],
-              ["Gateway fees", data.fees],
-            ].map(([title, value]) => (
-              <div key={title}>
-                <small>{title}</small>
-                <strong>{money(Number(value))}</strong>
-              </div>
-            ))}
+    <Workspace page="finance">
+      <main className="finance wrap">
+        <div className="finTitle">
+          <div>
+            <small>{data?.shop ?? "Merchant"} · All time · IST</small>
+            <h1>Finance</h1>
           </div>
-          <section className="payout">
+          <button onClick={() => load(offset)} disabled={busy}>
+            <RefreshCw size={16} />
+            {busy ? "Checking…" : "Refresh"}
+          </button>
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {message && <p role="status">{message}</p>}
+        {data && (
+          <>
+            <div className="finGrid">
+              {[
+                ["Gross sales", data.gross],
+                ["Refunded", data.refunds],
+                ["Net cash", data.cash],
+                ["Test UPI before fees", data.upi],
+                ["Test card before fees", data.card],
+                ["External UPI", data.external_upi],
+                ["External card", data.external_card],
+                ["Gateway fees", data.fees],
+              ].map(([title, value]) => (
+                <div key={title}>
+                  <small>{title}</small>
+                  <strong>{money(Number(value))}</strong>
+                </div>
+              ))}
+            </div>
+            <section className="payout">
+              <h2>
+                <Wallet /> Settlement report
+              </h2>
+              <p>
+                Provider-confirmed test settlement lines ·{" "}
+                <b>
+                  {data.payouts.length ? money(data.settled) : "None reported"}
+                </b>
+              </p>
+              <p>
+                {data.sandbox
+                  ? "Razorpay Test Mode · No live payouts"
+                  : "Gateway unavailable for this shop"}
+                {data.sync && " · Last check " + date(data.sync.checked)}
+              </p>
+              {data.sync?.issue && (
+                <p role="alert">{describe(data.sync.issue)}</p>
+              )}
+              {data.payouts.map((p) => (
+                <div className="finRow" key={p.settled_at + p.batch_suffix}>
+                  <span>
+                    Batch …{p.batch_suffix} · {date(p.settled_at)}
+                  </span>
+                  <b>{money(p.net)}</b>
+                </div>
+              ))}
+            </section>
             <h2>
-              <Wallet /> Settlement report
+              Reconciliation <small>{data.count} orders</small>
             </h2>
-            <p>
-              Provider-confirmed test settlement lines ·{" "}
-              <b>
-                {data.payouts.length ? money(data.settled) : "None reported"}
-              </b>
-            </p>
-            <p>
-              {data.sandbox
-                ? "Razorpay Test Mode · No live payouts"
-                : "Gateway unavailable for this shop"}
-              {data.sync && " · Last check " + date(data.sync.checked)}
-            </p>
-            {data.sync?.issue && (
-              <p role="alert">{describe(data.sync.issue)}</p>
+            {!!data.alerts && (
+              <p className="attention">
+                <AlertCircle size={18} />
+                {data.alerts} need review · Shown first
+              </p>
             )}
-            {data.payouts.map((p) => (
-              <div className="finRow" key={p.settled_at + p.batch_suffix}>
-                <span>
-                  Batch …{p.batch_suffix} · {date(p.settled_at)}
-                </span>
-                <b>{money(p.net)}</b>
-              </div>
-            ))}
-          </section>
-          <h2>
-            Reconciliation <small>{data.count} orders</small>
-          </h2>
-          {!!data.alerts && (
-            <p className="attention">
-              <AlertCircle size={18} />
-              {data.alerts} need review · Shown first
-            </p>
-          )}
-          <section>
-            {!data.count && <p>No recorded payments yet.</p>}
-            {data.orders.map((o) => (
-              <div className="finRow" key={o.reference}>
-                <div>
-                  <b>{o.reference}</b>
-                  <small>
-                    {label(o)} ·{" "}
-                    {o.received_at ? date(o.received_at) : "Unverified"}
-                    {o.cancelled ? " · Cancelled" : ""}
-                  </small>
-                  {o.issue && (
-                    <strong className="attention">{describe(o.issue)}</strong>
-                  )}
-                  {(o.method === "upi" || o.method === "card") &&
-                    o.fee !== null && (
-                      <small>
-                        Fee {money(o.fee)} including tax {money(o.tax ?? 0)} ·
-                        Settled {money(o.settled)}
-                      </small>
+            <section>
+              {!data.count && <p>No recorded payments yet.</p>}
+              {data.orders.map((o) => (
+                <div className="finRow" key={o.reference}>
+                  <div>
+                    <b>{o.reference}</b>
+                    <small>
+                      {label(o)} ·{" "}
+                      {o.received_at ? date(o.received_at) : "Unverified"}
+                      {o.cancelled ? " · Cancelled" : ""}
+                    </small>
+                    {o.issue && (
+                      <strong className="attention">{describe(o.issue)}</strong>
+                    )}
+                    {(o.method === "upi" || o.method === "card") &&
+                      o.fee !== null && (
+                        <small>
+                          Fee {money(o.fee)} including tax {money(o.tax ?? 0)} ·
+                          Settled {money(o.settled)}
+                        </small>
+                      )}
+                  </div>
+                  <div>
+                    <b>{money(o.total)}</b>
+                    <small>
+                      Returned {money(o.refunded)}
+                      {o.latest ? " · " + o.latest : ""}
+                    </small>
+                    {!!o.reserved && (
+                      <small>Reserved {money(o.reserved)}</small>
+                    )}
+                  </div>
+                  {data.role === "owner" &&
+                    o.received_at &&
+                    !o.reserved &&
+                    balance(o) > 0 &&
+                    (o.method === "cash" ||
+                      ((o.method === "upi" || o.method === "card") &&
+                        data.sandbox &&
+                        (!o.issue ||
+                          ["refund_failed", "settlement_pending"].includes(
+                            o.issue,
+                          )))) && (
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          setKey(crypto.randomUUID());
+                          edit((balance(o) / 100).toFixed(2));
+                          select(o);
+                        }}
+                      >
+                        {o.method === "cash" ? "Record cash return" : "Refund"}
+                      </button>
                     )}
                 </div>
-                <div>
-                  <b>{money(o.total)}</b>
-                  <small>
-                    Returned {money(o.refunded)}
-                    {o.latest ? " · " + o.latest : ""}
-                  </small>
-                  {!!o.reserved && <small>Reserved {money(o.reserved)}</small>}
-                </div>
-                {data.role === "owner" &&
-                  o.received_at &&
-                  !o.reserved &&
-                  balance(o) > 0 &&
-                  (o.method === "cash" ||
-                    ((o.method === "upi" || o.method === "card") &&
-                      data.sandbox &&
-                      (!o.issue ||
-                        ["refund_failed", "settlement_pending"].includes(
-                          o.issue,
-                        )))) && (
-                    <button
-                      disabled={busy}
-                      onClick={() => {
-                        setKey(crypto.randomUUID());
-                        edit((balance(o) / 100).toFixed(2));
-                        select(o);
-                      }}
-                    >
-                      {o.method === "cash" ? "Record cash return" : "Refund"}
-                    </button>
-                  )}
-              </div>
-            ))}
-          </section>
-          {data.count > 40 && (
-            <nav>
-              <button
-                disabled={busy || !offset}
-                onClick={() => load(offset - 40)}
-              >
-                Previous
-              </button>
-              <button
-                disabled={busy || offset + 40 >= data.count}
-                onClick={() => load(offset + 40)}
-              >
-                Next
-              </button>
-            </nav>
-          )}
-          <h2>
-            Journal <small>Latest 50 entries</small>
-          </h2>
-          <section>
-            {!data.journal.length && <p>No journal entries.</p>}
-            {data.journal.map((j, i) => (
-              <div key={i} className="finRow">
-                <div>
-                  <b>
-                    {j.reference} · {j.kind}
-                  </b>
-                  <small>{date(j.posted_at)}</small>
-                </div>
-                <span>
-                  Dr {j.debit} · Cr {j.credit}
-                </span>
-                <b>{money(j.amount)}</b>
-              </div>
-            ))}
-          </section>
-        </>
-      )}
-      <dialog
-        ref={dialog}
-        onCancel={(e) => {
-          if (busy) e.preventDefault();
-        }}
-        onClose={() => select(undefined)}
-      >
-        {order && (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void refund(
-                order,
-                String(new FormData(e.currentTarget).get("reason")),
-              );
-            }}
-          >
+              ))}
+            </section>
+            {data.count > 40 && (
+              <nav>
+                <button
+                  disabled={busy || !offset}
+                  onClick={() => load(offset - 40)}
+                >
+                  Previous
+                </button>
+                <button
+                  disabled={busy || offset + 40 >= data.count}
+                  onClick={() => load(offset + 40)}
+                >
+                  Next
+                </button>
+              </nav>
+            )}
             <h2>
-              {order.method === "cash"
-                ? "Record cash return"
-                : "Refund test payment"}
+              Journal <small>Latest 50 entries</small>
             </h2>
-            <p>
-              {order.reference} · {label(order)}
-              <br />
-              Available {money(balance(order))}
-            </p>
-            <label>
-              Amount (₹)
-              <input
-                required
-                inputMode="decimal"
-                value={amount}
-                onChange={(e) => edit(e.target.value)}
-              />
-            </label>
-            <label>
-              Reason
-              <select name="reason" required defaultValue="">
-                <option value="">Choose reason</option>
-                <option value="return">Customer return</option>
-                <option value="cancelled">Cancellation</option>
-                <option value="duplicate">Duplicate payment</option>
-                <option value="service">Service issue</option>
-              </select>
-            </label>
-            <label>
-              <input type="checkbox" required key={amount} />{" "}
-              {order.method === "cash"
-                ? "I have handed this amount back in cash."
-                : "Submit this amount to Razorpay Test Mode."}
-            </label>
-            <p>Refunds leave kitchen status and stock unchanged.</p>
-            <nav>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => dialog.current?.close()}
-              >
-                Cancel
-              </button>
-              <button
-                className="submit"
-                disabled={busy || paise < 1 || paise > balance(order)}
-              >
-                Confirm {money(paise)}
-              </button>
-            </nav>
-          </form>
+            <section>
+              {!data.journal.length && <p>No journal entries.</p>}
+              {data.journal.map((j, i) => (
+                <div key={i} className="finRow">
+                  <div>
+                    <b>
+                      {j.reference} · {j.kind}
+                    </b>
+                    <small>{date(j.posted_at)}</small>
+                  </div>
+                  <span>
+                    Dr {j.debit} · Cr {j.credit}
+                  </span>
+                  <b>{money(j.amount)}</b>
+                </div>
+              ))}
+            </section>
+          </>
         )}
-      </dialog>
-    </main>
+        <dialog
+          ref={dialog}
+          onCancel={(e) => {
+            if (busy) e.preventDefault();
+          }}
+          onClose={() => select(undefined)}
+        >
+          {order && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void refund(
+                  order,
+                  String(new FormData(e.currentTarget).get("reason")),
+                );
+              }}
+            >
+              <h2>
+                {order.method === "cash"
+                  ? "Record cash return"
+                  : "Refund test payment"}
+              </h2>
+              <p>
+                {order.reference} · {label(order)}
+                <br />
+                Available {money(balance(order))}
+              </p>
+              <label>
+                Amount (₹)
+                <input
+                  required
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(e) => edit(e.target.value)}
+                />
+              </label>
+              <label>
+                Reason
+                <select name="reason" required defaultValue="">
+                  <option value="">Choose reason</option>
+                  <option value="return">Customer return</option>
+                  <option value="cancelled">Cancellation</option>
+                  <option value="duplicate">Duplicate payment</option>
+                  <option value="service">Service issue</option>
+                </select>
+              </label>
+              <label>
+                <input type="checkbox" required key={amount} />{" "}
+                {order.method === "cash"
+                  ? "I have handed this amount back in cash."
+                  : "Submit this amount to Razorpay Test Mode."}
+              </label>
+              <p>Refunds leave kitchen status and stock unchanged.</p>
+              <nav>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => dialog.current?.close()}
+                >
+                  Cancel
+                </button>
+                <button
+                  className="submit"
+                  disabled={busy || paise < 1 || paise > balance(order)}
+                >
+                  Confirm {money(paise)}
+                </button>
+              </nav>
+            </form>
+          )}
+        </dialog>
+      </main>
+    </Workspace>
   );
 }

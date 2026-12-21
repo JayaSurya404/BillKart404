@@ -30,3 +30,11 @@ Read alongside [the original roadmap](master-plan.md). Branch numbers reflect ac
 ## Recovery order
 
 08a through 08e recover catalogue work from planned Phase 4. Phase 6 passed its gate. Phase 7A passed its gate. Phase 7B passed its gate. Phase 8 passed its gate. Phase 9 passed its gate. Phase 10 passed its gate. Phase 11 was approved. Phase 12A is waiting for Meta review in a separate worktree. Preserve physical receipts, independent fulfilment and payment states, external UPI/card attribution and cash drawer reconciliation. Keep unconfigured providers unavailable. Require explicit approval for external sends, live charges, and production changes. Update this register with evidence at each gate.
+
+## Phase 19 interface review and local payment checks
+
+The owner approved the merchant, customer and admin redesign and the tested order flow. The Android entry screen still opens the merchant web app. Local checks included the Android debug build, browser layouts, MFA-protected admin navigation, access denials, offline recovery and the API suite.
+
+On 21 December 2026 the isolated Madurai demo shop had four categories and 16 products. A ₹55 Razorpay Test Mode card order and a ₹15 Test Mode UPI order each produced one matching provider capture and one distinct kitchen token. Both reached collected. The dashboard excluded ₹70 in test payments from net sales and drawer cash. The UPI test used Chrome with an emulated iPhone profile and the [Razorpay test UPI ID](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). Desktop showed a QR. The first mobile attempt ended before provider submission. Reopening the same order and using the UPI ID field succeeded. Receipt verification survived reload.
+
+These checks did not exercise a real banking app, a live payment or webhook redelivery. Shop data and environment settings stay local. Production remains on hold. For a UI rollback restore the previous web and Android sources and bump the offline cache version again. Retain order records and reconcile any outstanding test payments before changing gateway settings.

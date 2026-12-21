@@ -40,7 +40,7 @@ try {
   );
   assert.deepEqual(
     await page.evaluate(async () => {
-      const cache = await caches.open("billkart-shell-1");
+      const cache = await caches.open("billkart-shell-2");
       return (await cache.keys()).map((r) => new URL(r.url).pathname).sort();
     }),
     ["/merchant-192.png", "/merchant-512.png", "/offline.html"],

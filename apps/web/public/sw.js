@@ -1,4 +1,4 @@
-const version = "billkart-shell-1";
+const version = "billkart-shell-2";
 const assets = ["/offline.html", "/merchant-192.png", "/merchant-512.png"];
 self.addEventListener("install", (event) =>
   event.waitUntil(

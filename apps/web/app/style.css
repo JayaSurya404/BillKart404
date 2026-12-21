@@ -205,10 +205,13 @@ article {
   background: white;
 }
 article svg,
-strong {
+.landing strong,
+.qrPoster strong,
+.billing strong {
   color: var(--green);
 }
-strong {
+.landing strong,
+.qrPoster strong {
   font-size: 36px;
 }
 h3 {

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/noto-sans-tamil";
 import "./style.css";
+import "./surfaces.css";
 import { Install } from "./install";
 export const viewport = { themeColor: "#006950" };
 export const metadata = {

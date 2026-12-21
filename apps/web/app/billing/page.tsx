@@ -1,7 +1,7 @@
 "use client";
-import Link from "next/link";
+
 import { useEffect, useState } from "react";
-import { Brand } from "../brand";
+import { Workspace } from "../workspace";
 import { Printer, ReceiptText, Plus } from "lucide-react";
 import "./billing.css";
 
@@ -410,456 +410,474 @@ export default function Billing() {
     });
   }
   return (
-    <main className="wrap billing">
-      <header>
-        <Brand />
-        <Link href="/shops">← Shops</Link>
-      </header>
-      <div className="billRow">
-        <h1>Billing &amp; services</h1>
-        <button disabled={busy} onClick={() => perform(() => load(data?.day))}>
-          Refresh
-        </button>
-      </div>
-      <nav>
-        {["New bill", "Stock & codes", "Service queue", "Daily closing"].map(
-          (t) => (
-            <button
-              key={t}
-              disabled={busy}
-              aria-pressed={tab === t}
-              onClick={() => {
-                show(t);
-                display(undefined);
-                tell("");
-              }}
-            >
-              {t}
-            </button>
-          ),
-        )}
-      </nav>
-      {message && <p role="alert">{message}</p>}
-      {!data && !message && <p>Opening register…</p>}
-      {data && (
-        <fieldset disabled={busy}>
-          {bill ? (
-            <>
-              <Paper bill={bill} />
-              <div className="actions">
-                <button onClick={() => display(undefined)}>
-                  {bill.quote ? "Edit bill" : "Back to register"}
-                </button>
-                {bill.quote ? (
-                  <button className="primary" onClick={() => sale(bill.quote)}>
-                    I received {money(bill.total)} · Record{" "}
-                    {tender[bill.payment]}
+    <Workspace page="billing">
+      <main className="wrap billing">
+        <div className="billRow">
+          <h1>Billing &amp; services</h1>
+          <button
+            disabled={busy}
+            onClick={() => perform(() => load(data?.day))}
+          >
+            Refresh
+          </button>
+        </div>
+        <nav>
+          {["New bill", "Stock & codes", "Service queue", "Daily closing"].map(
+            (t) => (
+              <button
+                key={t}
+                disabled={busy}
+                aria-pressed={tab === t}
+                onClick={() => {
+                  show(t);
+                  display(undefined);
+                  tell("");
+                }}
+              >
+                {t}
+              </button>
+            ),
+          )}
+        </nav>
+        {message && <p role="alert">{message}</p>}
+        {!data && !message && <p>Opening register…</p>}
+        {data && (
+          <fieldset disabled={busy}>
+            {bill ? (
+              <>
+                <Paper bill={bill} />
+                <div className="actions">
+                  <button onClick={() => display(undefined)}>
+                    {bill.quote ? "Edit bill" : "Back to register"}
                   </button>
-                ) : (
-                  <button className="primary" onClick={() => window.print()}>
-                    <Printer size={17} /> Print / Save PDF
-                  </button>
-                )}
-              </div>
-              {!bill.quote && !bill.original && (
-                <form
-                  key={bill.number}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const reason = new FormData(e.currentTarget).get("reason");
-                    void perform(async () => {
-                      display(
-                        await call<Bill>({
-                          action: "credit",
-                          original: bill.number,
-                          reason,
-                          returned: true,
-                          request: crypto.randomUUID(),
-                        }),
-                      );
-                      await load();
-                    });
-                  }}
-                >
-                  <h3>Full credit note</h3>
-                  <p>
-                    Closes an open service token. Adjust stock separately. This
-                    action only records a return.
-                  </p>
-                  <select required name="reason" aria-label="Credit reason">
-                    <option value="">Choose reason</option>
-                    <option value="return">Return</option>
-                    <option value="cancelled">Cancellation</option>
-                    <option value="error">Billing error</option>
-                  </select>
-                  <label>
-                    <input required type="checkbox" /> I already returned{" "}
-                    {money(bill.total)} by {tender[bill.payment]}.
-                  </label>
-                  <button>Record full credit</button>
-                </form>
-              )}
-            </>
-          ) : tab === "New bill" ? (
-            <div className="split">
-              <section>
-                <h2>Find a product or service</h2>
-                <input
-                  aria-label="Search catalogue"
-                  placeholder="Name, SKU or scanned barcode"
-                  value={query}
-                  onChange={(e) => search(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && query) {
+                  {bill.quote ? (
+                    <button
+                      className="primary"
+                      onClick={() => sale(bill.quote)}
+                    >
+                      I received {money(bill.total)} · Record{" "}
+                      {tender[bill.payment]}
+                    </button>
+                  ) : (
+                    <button className="primary" onClick={() => window.print()}>
+                      <Printer size={17} /> Print / Save PDF
+                    </button>
+                  )}
+                </div>
+                {!bill.quote && !bill.original && (
+                  <form
+                    key={bill.number}
+                    onSubmit={(e) => {
                       e.preventDefault();
-                      const matches = found.filter(
-                        (p) =>
-                          p.barcode === query || p.sku === query.toUpperCase(),
+                      const reason = new FormData(e.currentTarget).get(
+                        "reason",
                       );
-                      if (matches.length === 1) add(matches[0]);
-                      else tell("Choose a matching product below.");
-                    }
-                  }}
-                />
-                {!found.length && (
-                  <p>No available matches. Check the shop catalogue.</p>
+                      void perform(async () => {
+                        display(
+                          await call<Bill>({
+                            action: "credit",
+                            original: bill.number,
+                            reason,
+                            returned: true,
+                            request: crypto.randomUUID(),
+                          }),
+                        );
+                        await load();
+                      });
+                    }}
+                  >
+                    <h3>Full credit note</h3>
+                    <p>
+                      Closes an open service token. Adjust stock separately.
+                      This action only records a return.
+                    </p>
+                    <select required name="reason" aria-label="Credit reason">
+                      <option value="">Choose reason</option>
+                      <option value="return">Return</option>
+                      <option value="cancelled">Cancellation</option>
+                      <option value="error">Billing error</option>
+                    </select>
+                    <label>
+                      <input required type="checkbox" /> I already returned{" "}
+                      {money(bill.total)} by {tender[bill.payment]}.
+                    </label>
+                    <button>Record full credit</button>
+                  </form>
                 )}
-                {found.map((p) => (
-                  <button key={p.id} className="pick" onClick={() => add(p)}>
-                    <span>
-                      {p.name}
-                      <small>
-                        {p.sku} {money(p.price_paise)} /{" "}
-                        {p.weight_grams ? p.weight_grams + " g" : "unit"}
-                      </small>
-                    </span>
-                    <Plus size={18} />
-                  </button>
-                ))}
-              </section>
-              <section>
-                <h2>
-                  <ReceiptText size={20} /> Walk-in sale
-                </h2>
-                <small>Local supplies under ₹50,000 · Prices include tax</small>
-                {!cart.length && <p>Select an item to start.</p>}
-                {cart.map((l) => {
-                  const p = items.find((p) => p.id === l.id);
-                  return (
-                    <div className="billRow" key={l.id}>
-                      <label>
-                        {p?.name} · {p?.weight_grams ? "Grams" : "Units"}
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          value={l.qty || ""}
-                          onChange={(e) =>
-                            lines(
-                              cart.map((x) =>
-                                x.id === l.id
-                                  ? { ...x, qty: Number(e.target.value) }
-                                  : x,
-                              ),
-                            )
+              </>
+            ) : tab === "New bill" ? (
+              <div className="split">
+                <section>
+                  <h2>Find a product or service</h2>
+                  <input
+                    aria-label="Search catalogue"
+                    placeholder="Name, SKU or scanned barcode"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && query) {
+                        e.preventDefault();
+                        const matches = found.filter(
+                          (p) =>
+                            p.barcode === query ||
+                            p.sku === query.toUpperCase(),
+                        );
+                        if (matches.length === 1) add(matches[0]);
+                        else tell("Choose a matching product below.");
+                      }
+                    }}
+                  />
+                  {!found.length && (
+                    <p>No available matches. Check the shop catalogue.</p>
+                  )}
+                  {found.map((p) => (
+                    <button key={p.id} className="pick" onClick={() => add(p)}>
+                      <span>
+                        {p.name}
+                        <small>
+                          {p.sku} {money(p.price_paise)} /{" "}
+                          {p.weight_grams ? p.weight_grams + " g" : "unit"}
+                        </small>
+                      </span>
+                      <Plus size={18} />
+                    </button>
+                  ))}
+                </section>
+                <section>
+                  <h2>
+                    <ReceiptText size={20} /> Walk-in sale
+                  </h2>
+                  <small>
+                    Local supplies under ₹50,000 · Prices include tax
+                  </small>
+                  {!cart.length && <p>Select an item to start.</p>}
+                  {cart.map((l) => {
+                    const p = items.find((p) => p.id === l.id);
+                    return (
+                      <div className="billRow" key={l.id}>
+                        <label>
+                          {p?.name} · {p?.weight_grams ? "Grams" : "Units"}
+                          <input
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={l.qty || ""}
+                            onChange={(e) =>
+                              lines(
+                                cart.map((x) =>
+                                  x.id === l.id
+                                    ? { ...x, qty: Number(e.target.value) }
+                                    : x,
+                                ),
+                              )
+                            }
+                          />
+                        </label>
+                        <button
+                          onClick={() =>
+                            lines(cart.filter((x) => x.id !== l.id))
                           }
-                        />
-                      </label>
-                      <button
-                        onClick={() => lines(cart.filter((x) => x.id !== l.id))}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  );
-                })}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    );
+                  })}
+                  <label>
+                    Payment received via
+                    <select
+                      value={method}
+                      onChange={(e) => pay(e.target.value)}
+                    >
+                      {["cash", "external_upi", "external_card"].map((k) => (
+                        <option key={k} value={k}>
+                          {tender[k]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={service}
+                      onChange={(e) => queue(e.target.checked)}
+                    />{" "}
+                    Add a service token
+                  </label>
+                  <p>
+                    Record only payments collected outside BillKart. Review tax
+                    and total before accepting payment.
+                  </p>
+                  <button
+                    className="primary"
+                    disabled={
+                      !cart.length ||
+                      cart.some((l) => !Number.isInteger(l.qty) || l.qty < 1)
+                    }
+                    onClick={() => sale()}
+                  >
+                    Review bill
+                  </button>
+                </section>
+              </div>
+            ) : tab === "Stock & codes" ? (
+              <>
                 <label>
-                  Payment received via
-                  <select value={method} onChange={(e) => pay(e.target.value)}>
-                    {["cash", "external_upi", "external_card"].map((k) => (
-                      <option key={k} value={k}>
-                        {tender[k]}
+                  Catalogue item
+                  <select
+                    value={selectedItem?.id ?? ""}
+                    onChange={(e) => choose(e.target.value)}
+                  >
+                    {items.map((x) => (
+                      <option value={x.id} key={x.id}>
+                        {x.name}
                       </option>
                     ))}
                   </select>
                 </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={service}
-                    onChange={(e) => queue(e.target.checked)}
-                  />{" "}
-                  Add a service token
-                </label>
-                <p>
-                  Record only payments collected outside BillKart. Review tax
-                  and total before accepting payment.
-                </p>
-                <button
-                  className="primary"
-                  disabled={
-                    !cart.length ||
-                    cart.some((l) => !Number.isInteger(l.qty) || l.qty < 1)
-                  }
-                  onClick={() => sale()}
-                >
-                  Review bill
-                </button>
-              </section>
-            </div>
-          ) : tab === "Stock & codes" ? (
-            <>
-              <label>
-                Catalogue item
-                <select
-                  value={selectedItem?.id ?? ""}
-                  onChange={(e) => choose(e.target.value)}
-                >
-                  {items.map((x) => (
-                    <option value={x.id} key={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {selectedItem && (
-                <div
-                  className="split"
-                  key={
-                    selectedItem.id +
-                    "-" +
-                    selectedItem.revision +
-                    "-" +
-                    selectedItem.stock_rev
-                  }
-                >
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = new FormData(e.currentTarget);
-                      update({
-                        action: "setup",
-                        id: selectedItem.id,
-                        revision: selectedItem.revision,
-                        sku: v.get("sku"),
-                        barcode: v.get("barcode"),
-                        hsn: v.get("hsn"),
-                        rate:
-                          v.get("rate") === ""
-                            ? null
-                            : Math.round(Number(v.get("rate")) * 100),
-                      });
-                    }}
-                  >
-                    <h2>Product details</h2>
-                    <label>
-                      SKU
-                      <input
-                        name="sku"
-                        maxLength={32}
-                        defaultValue={selectedItem.sku ?? ""}
-                      />
-                    </label>
-                    <label>
-                      Barcode digits
-                      <input
-                        name="barcode"
-                        inputMode="numeric"
-                        maxLength={32}
-                        defaultValue={selectedItem.barcode ?? ""}
-                      />
-                    </label>
-                    <label>
-                      HSN / SAC
-                      <input
-                        name="hsn"
-                        inputMode="numeric"
-                        defaultValue={selectedItem.hsn ?? ""}
-                      />
-                    </label>
-                    <label>
-                      GST rate (%)
-                      <input
-                        name="rate"
-                        type="number"
-                        min="0"
-                        max="100"
-                        step=".01"
-                        defaultValue={
-                          selectedItem.rate === null
-                            ? ""
-                            : selectedItem.rate / 100
-                        }
-                      />
-                    </label>
-                    <button className="primary">Save details</button>
-                  </form>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = new FormData(e.currentTarget);
-                      update({
-                        action: "adjust",
-                        id: selectedItem.id,
-                        revision: selectedItem.stock_rev,
-                        delta: Number(v.get("delta")),
-                        reason: v.get("reason"),
-                      });
-                    }}
-                  >
-                    <h2>Adjust stock</h2>
-                    <p>
-                      {selectedItem.units === null
-                        ? "Tracking off · Add stock to begin"
-                        : selectedItem.units + " whole units"}
-                      {selectedItem.weight_grams
-                        ? " · " + selectedItem.loose + " loose grams"
-                        : ""}
-                    </p>
-                    <label>
-                      Change in whole units
-                      <input
-                        name="delta"
-                        type="number"
-                        placeholder="+10 or -2"
-                        required
-                      />
-                    </label>
-                    <label>
-                      Reason
-                      <select name="reason" required>
-                        <option value="">Choose reason</option>
-                        {["delivery", "damage", "return", "count"].map((r) => (
-                          <option key={r}>{r}</option>
-                        ))}
-                      </select>
-                    </label>
-                    <button>Apply adjustment</button>
-                  </form>
-                </div>
-              )}
-            </>
-          ) : tab === "Service queue" ? (
-            <section>
-              <h2>Service queue · {data.turns.length} open</h2>
-              {!data.turns.length && (
-                <p>Add a service token when recording a bill.</p>
-              )}
-              {data.turns.map((t) => (
-                <div key={t.number} className="billRow">
-                  <div>
-                    <b>
-                      #{t.token} · {t.stage}
-                    </b>
-                    <small>
-                      {t.number} · {t.day}
-                    </small>
-                  </div>
-                  <div className="actions">
-                    {(t.stage === "waiting"
-                      ? ["serving", "skipped"]
-                      : t.stage === "serving"
-                        ? ["done", "skipped"]
-                        : ["waiting"]
-                    ).map((stage) => (
-                      <button
-                        key={stage}
-                        disabled={
-                          stage === "serving" &&
-                          data.turns.some((x) => x.stage === "serving")
-                        }
-                        onClick={() =>
-                          update({
-                            action: "turn",
-                            stage,
-                            number: t.number,
-                            revision: t.revision,
-                          })
-                        }
-                      >
-                        {
-                          (
-                            {
-                              serving: "Call",
-                              skipped: "Skip",
-                              done: "Finish",
-                              waiting: "Recall",
-                            } as Record<string, string>
-                          )[stage]
-                        }
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </section>
-          ) : (
-            <section className="closing">
-              <div className="billRow">
-                <h2>Daily closing · IST</h2>
-                <input
-                  type="date"
-                  aria-label="Closing date"
-                  value={data.day}
-                  onChange={(e) => {
-                    const day = e.target.value;
-                    if (day) void perform(() => load(day));
-                  }}
-                />
-                <button onClick={() => window.print()}>Print / Save PDF</button>
-              </div>
-              <h3>Net collections · All counters before fees</h3>
-              {Object.keys(tender).map((k) => (
-                <div key={k} className="billRow">
-                  <span>{tender[k]}</span>
-                  <b>{money(data.closing[k] ?? 0)}</b>
-                </div>
-              ))}
-              <DrawerPanel
-                key={
-                  data.day +
-                  ":" +
-                  data.drawer.entries.length +
-                  ":" +
-                  data.drawer.expected
-                }
-                data={data}
-                busy={busy}
-                update={update}
-              />
-              <h3>Billing register</h3>
-              <p>
-                Gross {money(data.gross)} · Credits {money(data.credits)} · Net{" "}
-                {money(data.gross - data.credits)} · Included GST after credits{" "}
-                {money(data.tax)}
-              </p>
-              {data.docs.map((d) => (
-                <div className="billRow" key={d.number}>
-                  <button
-                    onClick={() =>
-                      perform(async () =>
-                        display(
-                          await call<Bill>({
-                            action: "view",
-                            number: d.number,
-                          }),
-                        ),
-                      )
+                {selectedItem && (
+                  <div
+                    className="split"
+                    key={
+                      selectedItem.id +
+                      "-" +
+                      selectedItem.revision +
+                      "-" +
+                      selectedItem.stock_rev
                     }
                   >
-                    {d.number}
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const v = new FormData(e.currentTarget);
+                        update({
+                          action: "setup",
+                          id: selectedItem.id,
+                          revision: selectedItem.revision,
+                          sku: v.get("sku"),
+                          barcode: v.get("barcode"),
+                          hsn: v.get("hsn"),
+                          rate:
+                            v.get("rate") === ""
+                              ? null
+                              : Math.round(Number(v.get("rate")) * 100),
+                        });
+                      }}
+                    >
+                      <h2>Product details</h2>
+                      <label>
+                        SKU
+                        <input
+                          name="sku"
+                          maxLength={32}
+                          defaultValue={selectedItem.sku ?? ""}
+                        />
+                      </label>
+                      <label>
+                        Barcode digits
+                        <input
+                          name="barcode"
+                          inputMode="numeric"
+                          maxLength={32}
+                          defaultValue={selectedItem.barcode ?? ""}
+                        />
+                      </label>
+                      <label>
+                        HSN / SAC
+                        <input
+                          name="hsn"
+                          inputMode="numeric"
+                          defaultValue={selectedItem.hsn ?? ""}
+                        />
+                      </label>
+                      <label>
+                        GST rate (%)
+                        <input
+                          name="rate"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step=".01"
+                          defaultValue={
+                            selectedItem.rate === null
+                              ? ""
+                              : selectedItem.rate / 100
+                          }
+                        />
+                      </label>
+                      <button className="primary">Save details</button>
+                    </form>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const v = new FormData(e.currentTarget);
+                        update({
+                          action: "adjust",
+                          id: selectedItem.id,
+                          revision: selectedItem.stock_rev,
+                          delta: Number(v.get("delta")),
+                          reason: v.get("reason"),
+                        });
+                      }}
+                    >
+                      <h2>Adjust stock</h2>
+                      <p>
+                        {selectedItem.units === null
+                          ? "Tracking off · Add stock to begin"
+                          : selectedItem.units + " whole units"}
+                        {selectedItem.weight_grams
+                          ? " · " + selectedItem.loose + " loose grams"
+                          : ""}
+                      </p>
+                      <label>
+                        Change in whole units
+                        <input
+                          name="delta"
+                          type="number"
+                          placeholder="+10 or -2"
+                          required
+                        />
+                      </label>
+                      <label>
+                        Reason
+                        <select name="reason" required>
+                          <option value="">Choose reason</option>
+                          {["delivery", "damage", "return", "count"].map(
+                            (r) => (
+                              <option key={r}>{r}</option>
+                            ),
+                          )}
+                        </select>
+                      </label>
+                      <button>Apply adjustment</button>
+                    </form>
+                  </div>
+                )}
+              </>
+            ) : tab === "Service queue" ? (
+              <section>
+                <h2>Service queue · {data.turns.length} open</h2>
+                {!data.turns.length && (
+                  <p>Add a service token when recording a bill.</p>
+                )}
+                {data.turns.map((t) => (
+                  <div key={t.number} className="billRow">
+                    <div>
+                      <b>
+                        #{t.token} · {t.stage}
+                      </b>
+                      <small>
+                        {t.number} · {t.day}
+                      </small>
+                    </div>
+                    <div className="actions">
+                      {(t.stage === "waiting"
+                        ? ["serving", "skipped"]
+                        : t.stage === "serving"
+                          ? ["done", "skipped"]
+                          : ["waiting"]
+                      ).map((stage) => (
+                        <button
+                          key={stage}
+                          disabled={
+                            stage === "serving" &&
+                            data.turns.some((x) => x.stage === "serving")
+                          }
+                          onClick={() =>
+                            update({
+                              action: "turn",
+                              stage,
+                              number: t.number,
+                              revision: t.revision,
+                            })
+                          }
+                        >
+                          {
+                            (
+                              {
+                                serving: "Call",
+                                skipped: "Skip",
+                                done: "Finish",
+                                waiting: "Recall",
+                              } as Record<string, string>
+                            )[stage]
+                          }
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </section>
+            ) : (
+              <section className="closing">
+                <div className="billRow">
+                  <h2>Daily closing · IST</h2>
+                  <input
+                    type="date"
+                    aria-label="Closing date"
+                    value={data.day}
+                    onChange={(e) => {
+                      const day = e.target.value;
+                      if (day) void perform(() => load(day));
+                    }}
+                  />
+                  <button onClick={() => window.print()}>
+                    Print / Save PDF
                   </button>
-                  <span>{tender[d.payment]}</span>
-                  <b>
-                    {d.original ? "−" : ""}
-                    {money(d.total)}
-                  </b>
                 </div>
-              ))}
-            </section>
-          )}
-        </fieldset>
-      )}
-    </main>
+                <h3>Net collections · All counters before fees</h3>
+                {Object.keys(tender).map((k) => (
+                  <div key={k} className="billRow">
+                    <span>{tender[k]}</span>
+                    <b>{money(data.closing[k] ?? 0)}</b>
+                  </div>
+                ))}
+                <DrawerPanel
+                  key={
+                    data.day +
+                    ":" +
+                    data.drawer.entries.length +
+                    ":" +
+                    data.drawer.expected
+                  }
+                  data={data}
+                  busy={busy}
+                  update={update}
+                />
+                <h3>Billing register</h3>
+                <p>
+                  Gross {money(data.gross)} · Credits {money(data.credits)} ·
+                  Net {money(data.gross - data.credits)} · Included GST after
+                  credits {money(data.tax)}
+                </p>
+                {data.docs.map((d) => (
+                  <div className="billRow" key={d.number}>
+                    <button
+                      onClick={() =>
+                        perform(async () =>
+                          display(
+                            await call<Bill>({
+                              action: "view",
+                              number: d.number,
+                            }),
+                          ),
+                        )
+                      }
+                    >
+                      {d.number}
+                    </button>
+                    <span>{tender[d.payment]}</span>
+                    <b>
+                      {d.original ? "−" : ""}
+                      {money(d.total)}
+                    </b>
+                  </div>
+                ))}
+              </section>
+            )}
+          </fieldset>
+        )}
+      </main>
+    </Workspace>
   );
 }

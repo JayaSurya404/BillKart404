@@ -152,7 +152,7 @@ export function GuestMenu({
   return (
     <main className="guestMenu" lang={locale}>
       <div className="guestBar">
-        <Brand />
+        {desk ? <strong>{ta ? "கவுண்டர்" : "Point of sale"}</strong> : <Brand />}
         <button
           onClick={() => language(ta ? "en" : "ta")}
           lang={ta ? "en" : "ta"}
@@ -169,7 +169,7 @@ export function GuestMenu({
               <Store size={17} />
               {t.menu}
             </div>
-            <h1>{menu.shop}</h1>
+            {desk ? <h2>{menu.shop}</h2> : <h1>{menu.shop}</h1>}
             {menu.counter && (
               <b>
                 {ta ? "கவுண்டர்" : "Counter"} · {menu.counter}
@@ -202,14 +202,36 @@ export function GuestMenu({
             ))}
           </div>
           {!visible.length && (
-            <p role="status">{items.length ? t.none : t.empty}</p>
+            <div className="menuEmpty" role="status">
+              <Store size={28} />
+              <strong>{items.length ? t.none : t.empty}</strong>
+              {items.length > 0 ? (
+                <button
+                  onClick={() => {
+                    search("");
+                    select("");
+                  }}
+                >
+                  {ta ? "அனைத்தையும் காட்டு" : "Show all items"}
+                </button>
+              ) : (
+                <span>
+                  {ta
+                    ? "கடையில் விசாரிக்கவும் அல்லது பின்னர் மீண்டும் பார்க்கவும்."
+                    : "Ask the shop about availability or check back later."}
+                </span>
+              )}
+            </div>
           )}
           {cats.map((c) => {
             const rows = visible.filter((d) => d.category === c);
             if (!rows.length) return null;
             return (
-              <section key={c}>
-                <h2>{c}</h2>
+              <section className="productGroup" key={c}>
+                <h2>
+                  {c}
+                  <span aria-hidden="true">{rows.length}</span>
+                </h2>
                 {rows.map((d) => (
                   <div className="foodLine" key={d.id}>
                     <div className="foodInfo">

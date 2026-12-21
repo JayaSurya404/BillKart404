@@ -100,7 +100,7 @@ export default function Preferences() {
     };
   }, []);
   return (
-    <main className="wrap crm">
+    <main className="privacyPage crm">
       <header>
         <Brand />
         <Link href="/account">My account</Link>

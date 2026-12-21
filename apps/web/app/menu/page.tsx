@@ -1,8 +1,8 @@
 "use client";
-import Link from "next/link";
+
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Plus, Pencil, Search, Utensils } from "lucide-react";
-import { Brand } from "../brand";
+import { Plus, Pencil, Search, QrCode } from "lucide-react";
+import { Workspace } from "../workspace";
 import { Schedule, describe, type WindowSlot } from "./schedule";
 import { PhotoEditor } from "./photo";
 import { Stock, type Inventory } from "./stock";
@@ -310,452 +310,459 @@ export default function MenuPage() {
   const target = modifier && byId.get(modifier.product_id);
   const item = edit && "category_id" in edit ? edit : undefined;
   return (
-    <div className="catalog">
-      <header className="wrap">
-        <Brand />
-        <Link href="/shops">
-          <ArrowLeft size={17} /> Shop settings
-        </Link>
-      </header>
-      <main className="wrap">
-        <div className="menuTitle">
-          <div>
-            <strong>{menu?.shop ?? "Merchant workspace"}</strong>
-            <h1>Menu</h1>
-          </div>
-          {menu && !edit && (
-            <div className="actions">
-              <button disabled={busy} onClick={() => start(fresh())}>
-                <Plus size={17} />
-                Category
-              </button>
-              <button
-                className="primary"
-                disabled={busy || !categories.length}
-                onClick={() =>
-                  start({
-                    ...fresh(),
-                    category_id: filter || categories[0].id,
-                    tamil: "",
-                    price_paise: 0,
-                    available: true,
-                  })
-                }
-              >
-                <Plus size={17} />
-                Product
-              </button>
+    <Workspace page="menu">
+      <div className="catalog">
+        <main className="wrap">
+          <div className="menuTitle">
+            <div>
+              <strong>{menu?.shop ?? "Merchant workspace"}</strong>
+              <h1>Products &amp; QR</h1>
             </div>
-          )}
-        </div>
-        {error && <p role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
-        {!menu && !error && <p role="status">Loading menu…</p>}
-        {edit ? (
-          <form key={edit.id} onSubmit={submit}>
-            <fieldset disabled={busy}>
-              <h2>
-                {edit.revision ? "Edit" : "Add"}{" "}
-                {target
-                  ? "modifier for " + title(target)
-                  : item?.parent_id
-                    ? "variant for " + parent(item)?.name
-                    : item
-                      ? "product"
-                      : "category"}
-              </h2>
-              <label>
-                {modifier
-                  ? "Modifier"
-                  : item?.parent_id
-                    ? "Variant"
-                    : item
-                      ? "Product"
-                      : "Category"}{" "}
-                name
-                <input
-                  autoFocus
-                  name="name"
-                  required
-                  maxLength={item ? 80 : 60}
-                  defaultValue={edit.name}
-                />
-              </label>
-              {priced && (
-                <>
-                  <label>
-                    Tamil name (optional)
-                    <input
-                      name="tamil"
-                      lang="ta"
-                      maxLength={120}
-                      defaultValue={priced.tamil}
-                    />
-                  </label>
-                  {item && (
-                    <label>
-                      Category
-                      <select
-                        disabled={!!item.parent_id}
-                        name="category"
-                        defaultValue={item.category_id}
-                      >
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                            {c.active ? "" : " (hidden)"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
-                  {item && (
-                    <>
-                      <label>
-                        Sold by
-                        <select
-                          value={unit}
-                          onChange={(e) => {
-                            setUnit(e.target.value);
-                            setWeight("");
-                          }}
-                        >
-                          <option value="each">Each / serving</option>
-                          <option value="g">Fixed pack · grams (g)</option>
-                          <option value="kg">
-                            Fixed pack · kilograms (kg)
-                          </option>
-                        </select>
-                      </label>
-                      {unit !== "each" && (
-                        <label>
-                          Weight per pack ({unit})
-                          <input
-                            name="weight"
-                            inputMode={unit === "kg" ? "decimal" : "numeric"}
-                            required
-                            maxLength={8}
-                            value={weight}
-                            onChange={(e) => setWeight(e.target.value)}
-                            placeholder={unit === "kg" ? "1.25" : "250"}
-                          />
-                          <small>
-                            Enter whole grams or up to 3 decimals in kg.
-                            Customers order whole packs.
-                          </small>
-                        </label>
-                      )}
-                    </>
-                  )}
-                  <label>
-                    {modifier
-                      ? "Extra price per serving (₹) · 0 for free"
-                      : unit === "each"
-                        ? "Price (₹)"
-                        : "Price per pack (₹)"}
-                    <input
-                      name="price"
-                      inputMode="decimal"
-                      required
-                      pattern="[0-9]{1,6}([.][0-9]{1,2})?"
-                      title="Up to six digits and two decimal places"
-                      defaultValue={
-                        priced.price_paise || modifier
-                          ? money(priced.price_paise)
-                          : ""
-                      }
-                    />
-                  </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      name="available"
-                      defaultChecked={priced.available}
-                    />{" "}
-                    In stock
-                  </label>
-                </>
-              )}
-              {!priced && <Schedule slots={schedule} change={setSchedule} />}
-              <label>
-                <input
-                  type="checkbox"
-                  name="active"
-                  defaultChecked={edit.active}
-                />{" "}
-                {modifier
-                  ? "Offer this choice when the item is visible"
-                  : item
-                    ? item.parent_id
-                      ? "Show when the product and category are visible"
-                      : "Show product and listed variants when category is visible"
-                    : "Show category and its listed products"}
-              </label>
+            {menu && !edit && (
               <div className="actions">
-                <button className="primary">
-                  {busy
-                    ? "Saving…"
-                    : modifier
-                      ? "Save modifier"
-                      : item?.parent_id
-                        ? "Save variant"
-                        : item
-                          ? "Save product"
-                          : "Save category"}
+                <button disabled={busy} onClick={() => start(fresh())}>
+                  <Plus size={17} />
+                  Category
                 </button>
                 <button
-                  type="button"
-                  onClick={() => {
-                    setEdit(undefined);
-                    setError("");
-                  }}
+                  className="primary"
+                  disabled={busy || !categories.length}
+                  onClick={() =>
+                    start({
+                      ...fresh(),
+                      category_id: filter || categories[0].id,
+                      tamil: "",
+                      price_paise: 0,
+                      available: true,
+                    })
+                  }
                 >
-                  Cancel
+                  <Plus size={17} />
+                  Product
                 </button>
               </div>
-            </fieldset>
-          </form>
-        ) : (
-          menu && (
-            <>
-              {photo && (
-                <PhotoEditor
-                  id={photo.id}
-                  title={title(photo)}
-                  current={photo.image_id}
-                  revision={photo.revision}
-                  close={() => setPhoto(undefined)}
-                  save={(result) => {
-                    setMenu({
-                      ...menu,
-                      products: menu.products.map((p) =>
-                        p.id === photo.id ? { ...p, ...result } : p,
-                      ),
-                    });
-                    setNotice(
-                      title(photo) +
-                        (result.image_id ? " photo saved." : " photo removed."),
-                    );
-                    setPhoto(undefined);
-                  }}
-                />
-              )}
-              <CheckoutRules
-                initial={menu.checkout}
-                onSaved={(checkout) => setMenu({ ...menu, checkout })}
-              />
-              <ShopQR
-                counters={menu.counters}
-                manage={manage}
-                shop={menu.shop}
-                code={menu.code}
-                busy={busy}
-                share={share}
-              />
-              <div className="menuTools">
-                <div className="actions">
-                  <button aria-pressed={!filter} onClick={() => setFilter("")}>
-                    All · {products.length}
-                  </button>
-                  {categories.map((c) => (
-                    <button
-                      key={c.id}
-                      aria-pressed={filter === c.id}
-                      onClick={() => setFilter(c.id)}
-                    >
-                      {c.name}
-                      {!c.active && " · Hidden"}
-                    </button>
-                  ))}
-                </div>
-                <label className="find">
-                  <Search size={18} />
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {notice && <p role="status">{notice}</p>}
+          {!menu && !error && <p role="status">Loading menu…</p>}
+          {edit ? (
+            <form key={edit.id} onSubmit={submit}>
+              <fieldset disabled={busy}>
+                <h2>
+                  {edit.revision ? "Edit" : "Add"}{" "}
+                  {target
+                    ? "modifier for " + title(target)
+                    : item?.parent_id
+                      ? "variant for " + parent(item)?.name
+                      : item
+                        ? "product"
+                        : "category"}
+                </h2>
+                <label>
+                  {modifier
+                    ? "Modifier"
+                    : item?.parent_id
+                      ? "Variant"
+                      : item
+                        ? "Product"
+                        : "Category"}{" "}
+                  name
                   <input
-                    aria-label="Search products"
-                    placeholder="Search products"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
+                    autoFocus
+                    name="name"
+                    required
+                    maxLength={item ? 80 : 60}
+                    defaultValue={edit.name}
                   />
                 </label>
-              </div>
-              {selected && (
-                <button disabled={busy} onClick={() => start(selected)}>
-                  <Pencil size={15} />
-                  Edit category & schedule
-                </button>
-              )}
-              {!visible.length && (
-                <div className="empty">
-                  <Utensils />
-                  <h2>
-                    {!categories.length
-                      ? "Create your first category"
-                      : search
-                        ? "No matching products"
-                        : "Add your first product here"}
-                  </h2>
-                  <p>
-                    {!categories.length
-                      ? "Group dishes into sections like Tiffin and Drinks."
-                      : search
-                        ? "Try a different name or category."
-                        : "Use + Product to add a name and price."}
-                  </p>
+                {priced && (
+                  <>
+                    <label>
+                      Tamil name (optional)
+                      <input
+                        name="tamil"
+                        lang="ta"
+                        maxLength={120}
+                        defaultValue={priced.tamil}
+                      />
+                    </label>
+                    {item && (
+                      <label>
+                        Category
+                        <select
+                          disabled={!!item.parent_id}
+                          name="category"
+                          defaultValue={item.category_id}
+                        >
+                          {categories.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                              {c.active ? "" : " (hidden)"}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {item && (
+                      <>
+                        <label>
+                          Sold by
+                          <select
+                            value={unit}
+                            onChange={(e) => {
+                              setUnit(e.target.value);
+                              setWeight("");
+                            }}
+                          >
+                            <option value="each">Each / serving</option>
+                            <option value="g">Fixed pack · grams (g)</option>
+                            <option value="kg">
+                              Fixed pack · kilograms (kg)
+                            </option>
+                          </select>
+                        </label>
+                        {unit !== "each" && (
+                          <label>
+                            Weight per pack ({unit})
+                            <input
+                              name="weight"
+                              inputMode={unit === "kg" ? "decimal" : "numeric"}
+                              required
+                              maxLength={8}
+                              value={weight}
+                              onChange={(e) => setWeight(e.target.value)}
+                              placeholder={unit === "kg" ? "1.25" : "250"}
+                            />
+                            <small>
+                              Enter whole grams or up to 3 decimals in kg.
+                              Customers order whole packs.
+                            </small>
+                          </label>
+                        )}
+                      </>
+                    )}
+                    <label>
+                      {modifier
+                        ? "Extra price per serving (₹) · 0 for free"
+                        : unit === "each"
+                          ? "Price (₹)"
+                          : "Price per pack (₹)"}
+                      <input
+                        name="price"
+                        inputMode="decimal"
+                        required
+                        pattern="[0-9]{1,6}([.][0-9]{1,2})?"
+                        title="Up to six digits and two decimal places"
+                        defaultValue={
+                          priced.price_paise || modifier
+                            ? money(priced.price_paise)
+                            : ""
+                        }
+                      />
+                    </label>
+                    <label>
+                      <input
+                        type="checkbox"
+                        name="available"
+                        defaultChecked={priced.available}
+                      />{" "}
+                      In stock
+                    </label>
+                  </>
+                )}
+                {!priced && <Schedule slots={schedule} change={setSchedule} />}
+                <label>
+                  <input
+                    type="checkbox"
+                    name="active"
+                    defaultChecked={edit.active}
+                  />{" "}
+                  {modifier
+                    ? "Offer this choice when the item is visible"
+                    : item
+                      ? item.parent_id
+                        ? "Show when the product and category are visible"
+                        : "Show product and listed variants when category is visible"
+                      : "Show category and its listed products"}
+                </label>
+                <div className="actions">
+                  <button className="primary">
+                    {busy
+                      ? "Saving…"
+                      : modifier
+                        ? "Save modifier"
+                        : item?.parent_id
+                          ? "Save variant"
+                          : item
+                            ? "Save product"
+                            : "Save category"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEdit(undefined);
+                      setError("");
+                    }}
+                  >
+                    Cancel
+                  </button>
                 </div>
-              )}
-              {categories.map((c) => {
-                const rows = visible.filter((p) => p.category_id === c.id);
-                if (!rows.length) return null;
-                return (
-                  <section key={c.id}>
-                    <h2>
-                      {c.name}
-                      {!c.active && " · Hidden"}
-                    </h2>
-                    {c.schedule?.map((slot, i) => (
-                      <small key={i}>{describe(slot)}</small>
+              </fieldset>
+            </form>
+          ) : (
+            menu && (
+              <>
+                {photo && (
+                  <PhotoEditor
+                    id={photo.id}
+                    title={title(photo)}
+                    current={photo.image_id}
+                    revision={photo.revision}
+                    close={() => setPhoto(undefined)}
+                    save={(result) => {
+                      setMenu({
+                        ...menu,
+                        products: menu.products.map((p) =>
+                          p.id === photo.id ? { ...p, ...result } : p,
+                        ),
+                      });
+                      setNotice(
+                        title(photo) +
+                          (result.image_id
+                            ? " photo saved."
+                            : " photo removed."),
+                      );
+                      setPhoto(undefined);
+                    }}
+                  />
+                )}
+                <CheckoutRules
+                  initial={menu.checkout}
+                  onSaved={(checkout) => setMenu({ ...menu, checkout })}
+                />
+                <ShopQR
+                  counters={menu.counters}
+                  manage={manage}
+                  shop={menu.shop}
+                  code={menu.code}
+                  busy={busy}
+                  share={share}
+                />
+                <div className="menuTools">
+                  <div className="actions">
+                    <button
+                      aria-pressed={!filter}
+                      onClick={() => setFilter("")}
+                    >
+                      All · {products.length}
+                    </button>
+                    {categories.map((c) => (
+                      <button
+                        key={c.id}
+                        aria-pressed={filter === c.id}
+                        onClick={() => setFilter(c.id)}
+                      >
+                        {c.name}
+                        {!c.active && " · Hidden"}
+                      </button>
                     ))}
-                    {rows.map((p) => (
-                      <div key={p.id} className="dish">
-                        <div>
-                          <b>{title(p)}</b>
-                          {p.tamil && <span lang="ta">{p.tamil}</span>}
-                          {(!p.active ||
-                            !c.active ||
-                            parent(p)?.active === false) && (
-                            <small>Hidden from menu</small>
-                          )}
-                          <Stock
-                            id={p.id}
-                            name={title(p)}
-                            initial={menu.stock[p.id]}
-                            onSaved={(value) =>
-                              setMenu(
-                                (current) =>
-                                  current && {
-                                    ...current,
-                                    stock: { ...current.stock, [p.id]: value },
-                                  },
-                              )
-                            }
-                          />
-                          <div className="modifierTools">
-                            <button
-                              className="variant"
-                              disabled={busy}
-                              aria-label={"Photo for " + title(p)}
-                              onClick={() => {
-                                setError("");
-                                setNotice("");
-                                setPhoto(p);
-                              }}
-                            >
-                              {p.image_id ? "Manage photo" : "+ Photo"}
-                            </button>
-                            {!p.parent_id && (
+                  </div>
+                  <label className="find">
+                    <Search size={18} />
+                    <input
+                      aria-label="Search products"
+                      placeholder="Search products"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                  </label>
+                </div>
+                {selected && (
+                  <button disabled={busy} onClick={() => start(selected)}>
+                    <Pencil size={15} />
+                    Edit category & schedule
+                  </button>
+                )}
+                {!visible.length && (
+                  <div className="empty">
+                    <QrCode />
+                    <h2>
+                      {!categories.length
+                        ? "Create your first category"
+                        : search
+                          ? "No matching products"
+                          : "Add your first product here"}
+                    </h2>
+                    <p>
+                      {!categories.length
+                        ? "Group products or services into categories so customers can find them quickly."
+                        : search
+                          ? "Try a different name or category."
+                          : "Use + Product to add a name and price."}
+                    </p>
+                  </div>
+                )}
+                {categories.map((c) => {
+                  const rows = visible.filter((p) => p.category_id === c.id);
+                  if (!rows.length) return null;
+                  return (
+                    <section key={c.id}>
+                      <h2>
+                        {c.name}
+                        {!c.active && " · Hidden"}
+                      </h2>
+                      {c.schedule?.map((slot, i) => (
+                        <small key={i}>{describe(slot)}</small>
+                      ))}
+                      {rows.map((p) => (
+                        <div key={p.id} className="dish">
+                          <div>
+                            <b>{title(p)}</b>
+                            {p.tamil && <span lang="ta">{p.tamil}</span>}
+                            {(!p.active ||
+                              !c.active ||
+                              parent(p)?.active === false) && (
+                              <small>Hidden from menu</small>
+                            )}
+                            <Stock
+                              id={p.id}
+                              name={title(p)}
+                              initial={menu.stock[p.id]}
+                              onSaved={(value) =>
+                                setMenu(
+                                  (current) =>
+                                    current && {
+                                      ...current,
+                                      stock: {
+                                        ...current.stock,
+                                        [p.id]: value,
+                                      },
+                                    },
+                                )
+                              }
+                            />
+                            <div className="modifierTools">
                               <button
                                 className="variant"
                                 disabled={busy}
-                                aria-label={"Add variant for " + p.name}
+                                aria-label={"Photo for " + title(p)}
+                                onClick={() => {
+                                  setError("");
+                                  setNotice("");
+                                  setPhoto(p);
+                                }}
+                              >
+                                {p.image_id ? "Manage photo" : "+ Photo"}
+                              </button>
+                              {!p.parent_id && (
+                                <button
+                                  className="variant"
+                                  disabled={busy}
+                                  aria-label={"Add variant for " + p.name}
+                                  onClick={() =>
+                                    start({
+                                      ...fresh(),
+                                      parent_id: p.id,
+                                      category_id: p.category_id,
+                                      tamil: "",
+                                      price_paise: p.price_paise,
+                                      available: true,
+                                    })
+                                  }
+                                >
+                                  <Plus size={14} />
+                                  Variant
+                                </button>
+                              )}
+                              <button
+                                className="variant"
+                                disabled={busy}
+                                aria-label={"Add modifier for " + title(p)}
                                 onClick={() =>
                                   start({
                                     ...fresh(),
-                                    parent_id: p.id,
-                                    category_id: p.category_id,
+                                    product_id: p.id,
                                     tamil: "",
-                                    price_paise: p.price_paise,
+                                    price_paise: 0,
                                     available: true,
                                   })
                                 }
                               >
                                 <Plus size={14} />
-                                Variant
-                              </button>
-                            )}
-                            <button
-                              className="variant"
-                              disabled={busy}
-                              aria-label={"Add modifier for " + title(p)}
-                              onClick={() =>
-                                start({
-                                  ...fresh(),
-                                  product_id: p.id,
-                                  tamil: "",
-                                  price_paise: 0,
-                                  available: true,
-                                })
-                              }
-                            >
-                              <Plus size={14} />
-                              Modifier
-                            </button>
-                          </div>
-                        </div>
-                        <b>₹{money(p.price_paise)}</b>
-                        <button
-                          className={p.available ? "stock" : "sold"}
-                          disabled={busy}
-                          aria-label={
-                            (p.available
-                              ? "Mark sold out: "
-                              : "Mark available: ") + title(p)
-                          }
-                          onClick={() =>
-                            save({ ...p, available: !p.available })
-                          }
-                        >
-                          {p.available ? "Available" : "Sold out"}
-                        </button>
-                        <button
-                          disabled={busy}
-                          aria-label={"Edit " + title(p)}
-                          onClick={() => start(p)}
-                        >
-                          <Pencil size={15} /> Edit
-                        </button>
-                        {menu.modifiers
-                          .filter((m) => m.product_id === p.id)
-                          .map((m) => (
-                            <div className="modifierRow" key={m.id}>
-                              <div>
-                                <b>{m.name}</b> ·{" "}
-                                {m.price_paise
-                                  ? "+₹" + money(m.price_paise)
-                                  : "Free"}
-                                {!m.active && " · Hidden"}
-                                {m.tamil && <span lang="ta">{m.tamil}</span>}
-                              </div>
-                              <button
-                                className={m.available ? "stock" : "sold"}
-                                disabled={busy}
-                                aria-label={
-                                  "Toggle stock for " + title(p) + " " + m.name
-                                }
-                                onClick={() =>
-                                  save({ ...m, available: !m.available })
-                                }
-                              >
-                                {m.available ? "Available" : "Sold out"}
-                              </button>
-                              <button
-                                disabled={busy}
-                                aria-label={"Edit " + title(p) + " " + m.name}
-                                onClick={() => start(m)}
-                              >
-                                <Pencil size={15} />
-                                Edit
+                                Modifier
                               </button>
                             </div>
-                          ))}
-                      </div>
-                    ))}
-                  </section>
-                );
-              })}
-            </>
-          )
-        )}
-      </main>
-    </div>
+                          </div>
+                          <b>₹{money(p.price_paise)}</b>
+                          <button
+                            className={p.available ? "stock" : "sold"}
+                            disabled={busy}
+                            aria-label={
+                              (p.available
+                                ? "Mark sold out: "
+                                : "Mark available: ") + title(p)
+                            }
+                            onClick={() =>
+                              save({ ...p, available: !p.available })
+                            }
+                          >
+                            {p.available ? "Available" : "Sold out"}
+                          </button>
+                          <button
+                            disabled={busy}
+                            aria-label={"Edit " + title(p)}
+                            onClick={() => start(p)}
+                          >
+                            <Pencil size={15} /> Edit
+                          </button>
+                          {menu.modifiers
+                            .filter((m) => m.product_id === p.id)
+                            .map((m) => (
+                              <div className="modifierRow" key={m.id}>
+                                <div>
+                                  <b>{m.name}</b> ·{" "}
+                                  {m.price_paise
+                                    ? "+₹" + money(m.price_paise)
+                                    : "Free"}
+                                  {!m.active && " · Hidden"}
+                                  {m.tamil && <span lang="ta">{m.tamil}</span>}
+                                </div>
+                                <button
+                                  className={m.available ? "stock" : "sold"}
+                                  disabled={busy}
+                                  aria-label={
+                                    "Toggle stock for " +
+                                    title(p) +
+                                    " " +
+                                    m.name
+                                  }
+                                  onClick={() =>
+                                    save({ ...m, available: !m.available })
+                                  }
+                                >
+                                  {m.available ? "Available" : "Sold out"}
+                                </button>
+                                <button
+                                  disabled={busy}
+                                  aria-label={"Edit " + title(p) + " " + m.name}
+                                  onClick={() => start(m)}
+                                >
+                                  <Pencil size={15} />
+                                  Edit
+                                </button>
+                              </div>
+                            ))}
+                        </div>
+                      ))}
+                    </section>
+                  );
+                })}
+              </>
+            )
+          )}
+        </main>
+      </div>
+    </Workspace>
   );
 }

@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { Volume2, VolumeX, ArrowLeft, ChefHat } from "lucide-react";
-import { Brand } from "../brand";
+
+import { Volume2, VolumeX, ChefHat } from "lucide-react";
+import { Workspace } from "../workspace";
 import "./kitchen.css";
 import { subscribe } from "../live";
 
@@ -172,94 +172,89 @@ export default function Kitchen() {
     }
   }
   return (
-    <div className="kitchen">
-      <header className="wrap">
-        <Brand />
-        <Link href="/shops">
-          <ArrowLeft size={16} />
-          Shop settings
-        </Link>
-      </header>
-      <main className="wrap">
-        <div className="queueTop">
-          <div>
-            <small>
-              {board?.shop}
-              {board && " · " + board.orders.length + " active"}
-            </small>
-            <h1>Kitchen queue</h1>
+    <Workspace page="kitchen">
+      <div className="kitchen">
+        <main className="wrap">
+          <div className="queueTop">
+            <div>
+              <small>
+                {board?.shop}
+                {board && " · " + board.orders.length + " active"}
+              </small>
+              <h1>Kitchen queue</h1>
+            </div>
+            <div className="queueTools">
+              <span>{live ? "Live" : "Polling"}</span>
+              <button onClick={() => reload.current()}>Refresh</button>
+              <button aria-pressed={sound} onClick={toggle}>
+                {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}Sound{" "}
+                {sound ? "on" : "off"}
+              </button>
+            </div>
           </div>
-          <div className="queueTools">
-            <span>{live ? "Live" : "Polling"}</span>
-            <button onClick={() => reload.current()}>Refresh</button>
-            <button aria-pressed={sound} onClick={toggle}>
-              {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}Sound{" "}
-              {sound ? "on" : "off"}
-            </button>
-          </div>
-        </div>
-        <div role="status">{message}</div>
-        {board && (
-          <div className="lanes">
-            {(Object.keys(steps) as Ticket["stage"][]).map((stage) => {
-              const orders = board.orders.filter((o) => o.stage === stage);
-              return (
-                <section key={stage}>
-                  <h2>
-                    {titles[stage]} <span>{orders.length}</span>
-                  </h2>
-                  {!orders.length && (
-                    <div className="noTickets">
-                      <ChefHat />
-                      No orders here
-                    </div>
-                  )}
-                  {orders.map((o) => (
-                    <article key={o.reference}>
-                      <div className="tokenRow">
-                        <b>#{o.token}</b>
-                        <time>
-                          {o.day}
-                          <br />
-                          {new Date(o.received).toLocaleTimeString("en-IN", {
-                            timeZone: "Asia/Kolkata",
-                          })}{" "}
-                          IST
-                        </time>
+          <div role="status">{message}</div>
+          {board && (
+            <div className="lanes">
+              {(Object.keys(steps) as Ticket["stage"][]).map((stage) => {
+                const orders = board.orders.filter((o) => o.stage === stage);
+                return (
+                  <section key={stage}>
+                    <h2>
+                      {titles[stage]} <span>{orders.length}</span>
+                    </h2>
+                    {!orders.length && (
+                      <div className="noTickets">
+                        <ChefHat />
+                        No orders here
                       </div>
-                      <p>
-                        {o.payment === "cash"
-                          ? "Cash received"
-                          : {
-                              test_upi: "UPI verified · Test",
-                              test_card: "Card verified · Test",
-                              external_card: "Card · Staff recorded",
-                              external_upi: "UPI · Staff recorded",
-                            }[o.payment]}
-                      </p>
-                      {o.parcel && <strong>Parcel · பார்சல்</strong>}
-                      {o.counter && <p>Counter · {o.counter}</p>}
-                      {o.items.map((item, i) => (
-                        <p key={i}>
-                          <b>{item.quantity} ×</b> {item.name}{" "}
-                          <span>· {item.category}</span>
+                    )}
+                    {orders.map((o) => (
+                      <article key={o.reference}>
+                        <div className="tokenRow">
+                          <b>#{o.token}</b>
+                          <time>
+                            {o.day}
+                            <br />
+                            {new Date(o.received).toLocaleTimeString("en-IN", {
+                              timeZone: "Asia/Kolkata",
+                            })}{" "}
+                            IST
+                          </time>
+                        </div>
+                        <p>
+                          {o.payment === "cash"
+                            ? "Cash received"
+                            : {
+                                test_upi: "UPI verified · Test",
+                                test_card: "Card verified · Test",
+                                external_card: "Card · Staff recorded",
+                                external_upi: "UPI · Staff recorded",
+                              }[o.payment]}
                         </p>
-                      ))}
-                      {stage === "ready" && board.role === "kitchen" ? (
-                        <p>Awaiting counter pickup</p>
-                      ) : (
-                        <button disabled={busy} onClick={() => advance(o)}>
-                          {labels[stage]}
-                        </button>
-                      )}
-                    </article>
-                  ))}
-                </section>
-              );
-            })}
-          </div>
-        )}
-      </main>
-    </div>
+                        {o.parcel && <strong>Parcel · பார்சல்</strong>}
+                        {o.counter && <p>Counter · {o.counter}</p>}
+                        {o.items.map((item, i) => (
+                          <p key={i}>
+                            <b>{item.quantity} ×</b> {item.name}{" "}
+                            <span>· {item.category}</span>
+                          </p>
+                        ))}
+                        {stage === "ready" && board.role === "kitchen" ? (
+                          <p>Awaiting counter pickup</p>
+                        ) : (
+                          <button disabled={busy} onClick={() => advance(o)}>
+                            {labels[stage]}
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </main>
+      </div>
+    </Workspace>
   );
 }

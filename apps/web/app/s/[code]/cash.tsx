@@ -289,6 +289,7 @@ export function useCash(
   ]);
   const panel = ticket ? (
     <section className="cashTicket" aria-live="polite">
+      <div className="receiptTitle">{ta ? "ஆர்டர் நிலை" : "Order status"}</div>
       {receipt && (
         <>
           <h2>
@@ -376,7 +377,16 @@ export function useCash(
               {ta ? "கவுண்டர்" : "Counter"} · {receipt.counter}
             </div>
           )}
-          <b>{receipt.reference}</b> · {rupees(receipt.total)}
+          <div className="receiptSummary">
+            <div>
+              <small>{ta ? "ஆர்டர் எண்" : "Order reference"}</small>
+              <b>{receipt.reference}</b>
+            </div>
+            <div>
+              <small>{ta ? "மொத்தம்" : "Total"}</small>
+              <b>{rupees(receipt.total)}</b>
+            </div>
+          </div>
           {!!receipt.returned && (
             <p>
               {ta ? "திருப்பிய தொகை" : "Refunded"} · {rupees(receipt.returned)}

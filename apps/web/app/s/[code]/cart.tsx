@@ -361,6 +361,15 @@ export function useCart(
                 <X size={18} />
               </button>
             </div>
+            <div className="cartProgress">
+              {result?.items === items && result.valid && !invalid
+                ? ta
+                  ? "தொகை சரிபார்க்கப்பட்டது"
+                  : "Total verified"
+                : ta
+                  ? "பொருட்களைச் சரிபார்க்கவும்"
+                  : "Review your items"}
+            </div>
             {rows.map(({ dish, id, quantity }) => (
               <div key={id} className="cartLine">
                 <div>

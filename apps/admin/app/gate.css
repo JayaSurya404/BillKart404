@@ -1,0 +1,63 @@
+body {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background-image: radial-gradient(
+    ellipse at top,
+    #d6f3e8,
+    transparent 68%
+  ) !important;
+}
+main {
+  font: 500 16px/1.65 system-ui;
+  color: #102d2c;
+  max-width: 460px;
+  margin: 24px;
+  padding: clamp(22px, 5vw, 46px);
+  background: white;
+  border: 1px solid #dae8e3;
+  border-radius: 23px;
+  box-shadow: 0 20px 64px #1039310d;
+}
+.gate strong {
+  letter-spacing: 0.05em;
+  font-size: 14px;
+}
+.gate h1 {
+  font-size: clamp(26px, 5vw, 36px);
+  letter-spacing: -0.05em;
+  line-height: 1.2;
+}
+.gate p {
+  color: #415e57;
+}
+.gate a {
+  color: #006950;
+  font-weight: 650;
+}
+.gate nav {
+  display: grid;
+  gap: 10px;
+}
+.gate nav a,
+.gate > a {
+  display: block;
+  border: 1px solid #c6ded4;
+  border-radius: 12px;
+  text-align: center;
+  padding: 12px;
+  text-decoration: none;
+}
+.gate nav + a {
+  border: none;
+  margin-top: 8px;
+}
+.gate nav a:first-child,
+.gate > a:only-of-type:not(nav + a) {
+  color: white;
+  background: #006950;
+  border-radius: 13px;
+  text-align: center;
+  text-decoration: none;
+  padding: 14px;
+}

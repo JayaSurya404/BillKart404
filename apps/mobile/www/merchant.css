@@ -1,5 +1,5 @@
 body {
-  background: #f3f6ef;
+  background: #f5f9f8;
   color: #112d24;
   font: 17px/1.55 system-ui;
   margin: 0;
@@ -15,7 +15,7 @@ header {
   gap: 10px;
   font-size: 28px;
   font-weight: 800;
-  margin-bottom: 12vh;
+  margin-bottom: 5vh;
 }
 img {
   border-radius: 14px;
@@ -27,11 +27,11 @@ small {
 }
 h1 {
   margin: 0;
-  font-size: 44px;
+  font-size: clamp(29px, 7vw, 40px);
   letter-spacing: -0.05em;
 }
 p {
-  margin: 8px 0 28px;
+  margin: 8px 0 0;
 }
 button {
   background: white;
@@ -55,4 +55,49 @@ span {
 footer {
   font-size: 14px;
   color: #475f53;
+}
+
+section {
+  padding: 26px 22px;
+  border-radius: 22px;
+  background:
+    radial-gradient(
+      circle at 100% 100%,
+      #ffffff15 0 25%,
+      transparent 25% 35%,
+      #ffffff0d 35% 44%,
+      transparent 44%
+    ),
+    linear-gradient(118deg, #073c34, #007d5d);
+  color: white;
+  margin-bottom: 26px;
+}
+section small {
+  color: #b0f4d6;
+  font-size: 11px;
+}
+h1 {
+  line-height: 1.2;
+  margin-top: 10px;
+}
+section p {
+  font-size: 15px;
+  color: #e0f8ef;
+}
+button {
+  cursor: pointer;
+}
+button:active {
+  transform: scale(0.98);
+}
+footer {
+  margin-top: 22px;
+  border-top: 1px solid #d3e5df;
+  padding: 18px 0 max(18px, env(safe-area-inset-bottom));
+}
+#status:not(:empty) {
+  color: #86300d;
+  background: #fff0dd;
+  padding: 12px;
+  border-radius: 12px;
 }

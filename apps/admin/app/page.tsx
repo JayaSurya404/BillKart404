@@ -26,7 +26,7 @@ export default function Page() {
           ? "Administrator access required"
           : "Verification unavailable";
   return (
-    <main style={{ maxWidth: 540, margin: "14vh auto", padding: 32 }}>
+    <main className="gate">
       <strong style={{ color: "#006950" }}>BillKart / Admin</strong>
       <h1>{message}</h1>
       <p>
@@ -39,15 +39,12 @@ export default function Page() {
               : "Please retry after the authentication service recovers."}
       </p>
       {status === 200 && (
-        <p>
-          <a href={web + "/operations"}>Platform dashboard</a> ·{" "}
+        <nav aria-label="Administration">
+          <a href={web + "/operations"}>Platform dashboard</a>
           <a href={web + "/plans"}>Manage subscription plans</a>
-        </p>
+        </nav>
       )}
-      <a
-        style={{ color: "#006950" }}
-        href={web + (status === 401 ? "/login" : "/account")}
-      >
+      <a href={web + (status === 401 ? "/login" : "/account")}>
         {status === 401 ? "Sign in" : "Open account"}
       </a>
     </main>

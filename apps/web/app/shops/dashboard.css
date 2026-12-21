@@ -534,6 +534,15 @@
     row-gap: 10px;
   }
 }
+@media (max-width: 374px) {
+  .dashboard .dashSide nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dashboard .dashSide nav :is(button, a) {
+    padding-inline: 12px;
+    min-height: 44px;
+  }
+}
 @media print {
   .dashboard .dashSide,
   .dashboard .dashMobile,

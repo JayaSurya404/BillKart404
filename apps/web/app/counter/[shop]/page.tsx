@@ -1,6 +1,6 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import Link from "next/link";
+import { Workspace } from "../../workspace";
 import { GuestMenu } from "../../s/[code]/guest";
 import "../../shops/shops.css";
 
@@ -43,10 +43,8 @@ export default function Page({
     };
   }, [shop]);
   return (
-    <>
-      <nav className="deskBar">
-        <Link href="/shops">← Shops</Link> · Counter billing
-      </nav>
+    <Workspace page="counter" shopId={shop}>
+      <h1>Counter billing</h1>{" "}
       {desk?.shop === shop ? (
         <GuestMenu key={shop + desk.code} code={desk.code} desk={desk} />
       ) : (
@@ -56,6 +54,6 @@ export default function Page({
             : "Opening counter…"}
         </p>
       )}
-    </>
+    </Workspace>
   );
 }
