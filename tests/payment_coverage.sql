@@ -59,5 +59,26 @@ BEGIN
   WHERE receipt=retry.receipt;
  PERFORM identity.claim_upi_v2(s);
  ASSERT (SELECT due IS NULL FROM identity.gateway_orders WHERE receipt=retry.receipt);
+ -- Only a completed report may publish settlement data. Exercise internal
+ -- database rejection paths without manufacturing a provider settlement.
+ PERFORM identity.payout_sync(s,NULL,'settlement_unavailable');
+ ASSERT (SELECT issue='settlement_unavailable' FROM identity.recon_runs WHERE shop_id=s);
+ BEGIN
+  PERFORM identity.payout_sync(s,'[{},{}]',NULL);
+  RAISE EXCEPTION 'Duplicate accepted';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM<>'Duplicate payout line' THEN RAISE; END IF;
+ END;
+ BEGIN
+  PERFORM identity.payout_sync(s,'[{}]',NULL);
+  RAISE EXCEPTION 'Missing fields accepted';
+ EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM<>'Invalid payout line' THEN RAISE; END IF;
+ END;
+ ASSERT (SELECT issue='settlement_unavailable' FROM identity.recon_runs WHERE shop_id=s);
+ ASSERT NOT EXISTS(SELECT FROM identity.payout_lines WHERE shop_id=s);
+ ASSERT NOT EXISTS(SELECT FROM identity.journal WHERE shop_id=s AND kind='settlement');
+ PERFORM identity.payout_sync(s,'[]',NULL);
+ ASSERT (SELECT issue IS NULL FROM identity.recon_runs WHERE shop_id=s);
 END $$;
 ROLLBACK;

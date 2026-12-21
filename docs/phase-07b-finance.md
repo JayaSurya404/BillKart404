@@ -25,6 +25,14 @@ PostgreSQL tests cover role and shop denial, replay, balance limits, journal per
 
 The sandbox report returned no settlement lines. Positive batch matching, holds and reversal delivery remain unverified. No live money was moved. Linked accounts and outgoing transfers or reversals remain disabled pending approval. Before live use complete the merchant arrangement, bank verification and KYC, confirm fee allocation and GST treatment, and separately authorize and independently reconcile a controlled live settlement against the bank.
 
+## Settlement checks
+
+An authenticated ₹15 staff card order reached collected. The owner finance screen submitted one full Test Mode refund. Independent Razorpay reads matched the payment, order and refund IDs, a captured payment with a 30 paise fee, and 1500 paise refunded with status processed. PostgreSQL recorded one sale, one refund and no outstanding reconciliation issue. The November and December 2026 combined reports returned zero rows. Positive payout, hold and reversal checks remain open.
+
+Drain finance workers and apply 033 after 032 before restarting the API. For the supported transaction types, an invalid or duplicate line or failed page prevents publication of the entire scan. The per-shop lock serializes imports. Check refund links, booked payment fees, debit and credit direction and batch timestamps before posting. Changed settled lines retain their original values and raise a review flag. Transfers and reversals remain review-only. Run tests/payment_coverage.sql with ON_ERROR_STOP for rejection and recovery checks. No new load result.
+
+For this follow-up, suspend imports on rollback. Keep 033 and existing journal data, restore the previous API at fcb1273 with payment writes offline, then fix forward and compare affected batches against Razorpay before resuming.
+
 ## Recovery
 
 Suspend new requests, reconcile pending IDs against Razorpay and take a protected database backup. Stop workers before reverting application code to de1383e. Keep finance data intact and disable payment writes while on the older version. Restore the updated code, run `pnpm infra`, restart the API and verify payment totals, journal uniqueness, receipt returns and outstanding holds before resuming. A code rollback cannot undo provider operations.

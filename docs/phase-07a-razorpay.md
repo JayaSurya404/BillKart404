@@ -44,7 +44,9 @@ Local checks covered the disabled checkout, invalid signature rejection, RFC 423
 
 An authenticated Madurai owner placed a ₹15 staff bill in Chrome and opened Razorpay Test Mode. A separate provider read matched the order receipt, 1500 paise and INR. Browser control was interrupted before submission. At local expiry the provider reported zero attempts. PostgreSQL returned an expired receipt with no token, payment or journal entry. This verifies initiation and expiry only. Close any stale hosted payment form. See [Android checks](phase-14-mobile.md) for the separate guest capture and refund.
 
-The sandbox webhook subscription was active. The local ingress rejected an unsigned POST with 400 and returned 404 for the private readiness path. The current network could not resolve the public tunnel host to a reachable address. The temporary tunnel was stopped. Verify public ingress again before requesting a provider replay.
+The sandbox webhook subscription was active. The local ingress rejected an unsigned POST with 400 and returned 404 for the private readiness path. The initial network check could not resolve the public tunnel host to a reachable address. The temporary tunnel was stopped.
+
+A later run restored public ingress by restarting the restricted tunnel. A fresh authenticated ₹15 staff card checkout reached captured in Test Mode. Three signed requests received HTTP 200. Public probes returned 400 for an unsigned POST and 404 for the private readiness route. Collection and replay checks preserved one kitchen token and one sale. The earlier expired order remained unpaid. See the [refund follow-up](phase-07b-finance.md#settlement-checks).
 
 Migration 032 gives each claimed job a fresh lease ID. A new accepted event invalidates an older read and resets the retry budget. Repeating the same event leaves the current lease intact. The gateway role can only finish using the current lease. Staff status reads time out after eight seconds and retry transient failures after 6, 12 and 24 seconds. Losing access clears the displayed result. No retry submits payment.
 

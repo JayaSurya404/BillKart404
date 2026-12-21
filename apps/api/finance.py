@@ -134,6 +134,8 @@ async def pages(state, path):
         entries = result.get("items")
         if (
             not isinstance(entries, list)
+            or type(result.get("count")) is not int
+            or len(entries) > 100
             or result.get("count") != len(entries)
             or not all(isinstance(row, dict) for row in entries)
         ):
@@ -234,34 +236,62 @@ async def reconcile_one(state, j):
     )
 
 
+def valid_settlement(row):
+    kind = row.get("type")
+    entity = row.get("entity_id")
+    payment = row.get("payment_id")
+    batch = row.get("settlement_id")
+    stamp = row.get("settled_at")
+    return (
+        row.get("currency") == "INR"
+        and all(money(row.get(k)) for k in ("amount", "credit", "debit", "fee"))
+        and isinstance(entity, str)
+        and bool(re.fullmatch(r"[A-Za-z0-9_]{1,100}", entity))
+        and (kind != "payment" or bool(re.fullmatch(PAY, entity)))
+        and (kind != "refund" or bool(re.fullmatch(r"rfnd_[A-Za-z0-9]+", entity)))
+        and (
+            kind == "payment"
+            and payment is None
+            or isinstance(payment, str)
+            and bool(re.fullmatch(PAY, payment))
+        )
+        and (
+            batch is None
+            or isinstance(batch, str)
+            and bool(re.fullmatch(r"[A-Za-z0-9_]{1,100}", batch))
+        )
+        and (stamp is None or type(stamp) is int and 0 < stamp < 253402300800)
+        and type(row.get("settled")) is bool
+        and type(row.get("on_hold")) is bool
+    )
+
+
 async def settlements(state):
     shop = state.settings.razorpay_shop_id
     today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
     problem = None
     lines = []
+    seen = set()
     try:
         for day in [today.replace(day=1) - timedelta(days=1), today]:
             path = f"settlements/recon/combined?year={day.year}&month={day.month:02d}"
             async for rows in pages(state, path):
                 for row in rows:
-                    if row.get("type") not in {
+                    if row.get("type") not in (
                         "payment",
                         "refund",
                         "transfer",
                         "reversal",
-                    }:
-                        continue
-                    if (
-                        row.get("currency") != "INR"
-                        or not all(
-                            money(row.get(k))
-                            for k in ("amount", "credit", "debit", "fee")
-                        )
-                        or not isinstance(row.get("entity_id"), str)
-                        or type(row.get("settled")) is not bool
                     ):
+                        continue
+                    if not valid_settlement(row):
                         problem = "report_incomplete"
                         continue
+                    key = (row["type"], row["entity_id"])
+                    if key in seen:
+                        problem = "report_incomplete"
+                        continue
+                    seen.add(key)
                     lines.append(
                         {
                             "entity": row["entity_id"],
@@ -280,7 +310,10 @@ async def settlements(state):
     except Unavailable:
         problem = "settlement_unavailable"
     await state.gateway.execute(
-        "SELECT identity.payout_sync($1,$2,$3)", shop, json.dumps(lines), problem
+        "SELECT identity.payout_sync($1,$2,$3)",
+        shop,
+        json.dumps([] if problem else lines),
+        problem,
     )
 
 
