@@ -39,7 +39,7 @@ Run Foundation on main. After approval use Actions → Approved API rollout → 
 
 ## Database change and recovery
 
-1. Check migration history and schema drift in a disposable restore. For a Phase 18 database apply only `database/migrations/031_launch.sql` with the restricted migration operator and psql ON_ERROR_STOP. On a clean database use the reviewed numbered order in scripts/identity.mjs without the local seed. Do not replay old migrations over production. Resolve outstanding 022 integration separately.
+1. Check migration history and schema drift in a disposable restore. For a Phase 18 database apply `database/migrations/031_launch.sql` then `032_gateway_recovery.sql` with the restricted migration operator and psql ON_ERROR_STOP. Drain old gateway workers before 032 and start the matching API build afterward. On a clean database use the reviewed numbered order in scripts/identity.mjs without the local seed. Do not replay old migrations over production. Confirm 022 messaging configuration separately.
 2. Record backup, last transaction, active count and previous application revisions. Quiesce intake before migration. Verify no local policy in the target. Keep the policy closed initially. The following is for an approved database operator in the target only.
 
 ```sql

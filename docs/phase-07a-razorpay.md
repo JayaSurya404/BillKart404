@@ -40,6 +40,20 @@ Local checks covered the disabled checkout, invalid signature rejection, RFC 423
 - Second order reached captured status with a valid Checkout signature callback (HTTP 202). Browser receipt showed Test UPI verified. Across both orders PostgreSQL recorded two distinct payments, two distinct daily tokens, two dispatched paid queue events and 3000 paise in sandbox totals. Cash fields remained empty. These test orders are retained locally.
 - Signed-in staff initiation was covered at the database permission boundary only. A staff Checkout run, physical device flow, real late capture and provider-initiated duplicate redelivery remain unverified.
 
+### Staff checkout and recovery follow-up
+
+An authenticated Madurai owner placed a ₹15 staff bill in Chrome and opened Razorpay Test Mode. A separate provider read matched the order receipt, 1500 paise and INR. Browser control was interrupted before submission. At local expiry the provider reported zero attempts. PostgreSQL returned an expired receipt with no token, payment or journal entry. This verifies initiation and expiry only. Close any stale hosted payment form. See [Android checks](phase-14-mobile.md) for the separate guest capture and refund.
+
+The sandbox webhook subscription was active. The local ingress rejected an unsigned POST with 400 and returned 404 for the private readiness path. The current network could not resolve the public tunnel host to a reachable address. The temporary tunnel was stopped. Verify public ingress again before requesting a provider replay.
+
+Migration 032 gives each claimed job a fresh lease ID. A new accepted event invalidates an older read and resets the retry budget. Repeating the same event leaves the current lease intact. The gateway role can only finish using the current lease. Staff status reads time out after eight seconds and retry transient failures after 6, 12 and 24 seconds. Losing access clears the displayed result. No retry submits payment.
+
+For switched orders the worker schedules its next check before contacting Razorpay. A crash or timeout after the ordinary retry cap still leaves a check due within the 72-hour monitoring window. Polling slows from 30 seconds to 15 minutes. Migration 032 reschedules any stranded monitors still within the window. Continue to restrict switching to Test Mode.
+
+Run tests/payment_coverage.sql in local PostgreSQL with ON_ERROR_STOP. Run `uv run --frozen python tests/sandbox_recovery.py` only on the local test shop with a collected sandbox capture and a stored event. The test reads Razorpay, replays the stored digests in a rolled-back transaction and checks stale results, duplicate handling, cross-shop denial, a single sale and an unchanged token. The same capture with a temporary switch timestamp exercised the review branch. This does not demonstrate an actual late charge or a provider-initiated redelivery.
+
+Drain older workers before migration. The updated readiness endpoint requires execute access to both v2 functions. For rollback stop payment writes and workers, preserve all orders and events and prefer a corrected forward migration. An older worker requires restoring its two execute grants, loses lease protection and must stay offline until outstanding leases and provider payments have been reconciled.
+
 ### Live status
 
 No live charges or deployment. Refunds, reconciliation dashboard and settlement remain Phase 7B work.

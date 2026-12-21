@@ -2,6 +2,7 @@ BEGIN;
 DO $$
 DECLARE s uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); c uuid:=gen_random_uuid();
  ref text; qr uuid:=gen_random_uuid(); ticket uuid:=gen_random_uuid(); result jsonb;
+ first_read record; retry record;
 BEGIN
  INSERT INTO identity.shops VALUES(s,'Payment coverage');
  INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES(s,''::bytea,'00:00');
@@ -36,5 +37,27 @@ BEGIN
  ASSERT identity.begin_upi(s,ref,NULL,NULL,NULL) IS NOT NULL;
  ASSERT identity.external_counter(s,ref,'external_upi',500)->>'conflict'='true';
  ASSERT identity.cash_counter(s,ref,500) IS NULL;
+ -- A worker crash must not strand a switched order at the ordinary retry cap.
+ -- Exercise scheduling only. No provider payment or receipt is manufactured.
+ UPDATE identity.gateway_orders SET switched_at=clock_timestamp()-interval '24 hours',
+  checks=95,due=clock_timestamp() WHERE shop_id=s AND reference=ref;
+ SELECT * INTO STRICT first_read FROM identity.claim_upi_v2(s);
+ ASSERT first_read.lease_id IS NOT NULL;
+ ASSERT (SELECT due>clock_timestamp() AND due<=clock_timestamp()+interval '15 minutes'
+  FROM identity.gateway_orders WHERE receipt=first_read.receipt);
+ ASSERT NOT EXISTS(SELECT FROM identity.claim_upi_v2(s));
+ UPDATE identity.gateway_orders SET due=clock_timestamp() WHERE receipt=first_read.receipt;
+ SELECT * INTO STRICT retry FROM identity.claim_upi_v2(s);
+ ASSERT retry.lease_id<>first_read.lease_id;
+ ASSERT NOT identity.finish_upi_v2(s,retry.receipt,NULL,NULL,500,'review',NULL);
+ ASSERT NOT identity.finish_upi_v2(s,retry.receipt,NULL,NULL,500,'review',first_read.lease_id);
+ ASSERT NOT identity.finish_upi_v2(gen_random_uuid(),retry.receipt,NULL,NULL,500,'review',retry.lease_id);
+ ASSERT (SELECT lease_id=retry.lease_id AND NOT review FROM identity.gateway_orders WHERE receipt=retry.receipt);
+ UPDATE identity.gateway_orders SET checks=0,due=clock_timestamp() WHERE receipt=retry.receipt;
+ ASSERT NOT identity.finish_upi_v2(s,retry.receipt,NULL,NULL,500,'review',retry.lease_id);
+ UPDATE identity.gateway_orders SET checks=95,due=clock_timestamp(),switched_at=clock_timestamp()-interval '73 hours'
+  WHERE receipt=retry.receipt;
+ PERFORM identity.claim_upi_v2(s);
+ ASSERT (SELECT due IS NULL FROM identity.gateway_orders WHERE receipt=retry.receipt);
 END $$;
 ROLLBACK;

@@ -267,11 +267,19 @@ async def ready(response: Response):
             ),
             timeout=3,
         ),
-        asyncio.wait_for(app.state.gateway.fetchval("SELECT 1"), timeout=3),
+        asyncio.wait_for(
+            app.state.gateway.fetchval(
+                """SELECT has_function_privilege(
+                     'identity.claim_upi_v2(uuid)', 'EXECUTE')
+                   AND has_function_privilege(
+                     'identity.finish_upi_v2(uuid,uuid,text,text,bigint,text,uuid)', 'EXECUTE')"""
+            ),
+            timeout=3,
+        ),
         asyncio.wait_for(app.state.cache.ping(), timeout=3),
         return_exceptions=True,
     )
-    checks = {"postgres": db is True and gateway == 1, "redis": cache is True}
+    checks = {"postgres": db is True and gateway is True, "redis": cache is True}
     if not all(checks.values()):
         response.status_code = 503
     return checks

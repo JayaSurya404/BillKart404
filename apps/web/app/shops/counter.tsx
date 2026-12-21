@@ -37,7 +37,10 @@ export function Counter({
     )
       return;
     const controller = new AbortController();
+    let failures = 0;
+    let timer: number;
     async function poll() {
+      if (controller.signal.aborted) return;
       try {
         const result = await fetch(
           "/merchant?action=counter&shop=" + encodeURIComponent(shop),
@@ -46,18 +49,37 @@ export function Counter({
             cache: "no-store",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ reference }),
-            signal: controller.signal,
+            signal: AbortSignal.any([
+              controller.signal,
+              AbortSignal.timeout(8000),
+            ]),
           },
         );
+        if (controller.signal.aborted) return;
+        if ([401, 403, 404].includes(result.status)) {
+          setOrder(undefined);
+          setError("Check your session and look up the reference again.");
+          return;
+        }
         if (!result.ok) throw Error();
         const latest: Receipt = await result.json();
-        if (!controller.signal.aborted) setOrder(latest);
+        if (!controller.signal.aborted) {
+          setError("");
+          setOrder(latest);
+        }
       } catch {
-        if (!controller.signal.aborted)
-          setError("Refresh the order to check payment status.");
+        if (controller.signal.aborted) return;
+        if (++failures > 3) {
+          setError(
+            "Payment status unavailable. Look up the order before collecting again.",
+          );
+          return;
+        }
+        setError("Rechecking payment status. Do not collect again.");
+        timer = window.setTimeout(poll, 6000 * 2 ** (failures - 1));
       }
     }
-    const timer = window.setTimeout(poll, 6000);
+    timer = window.setTimeout(poll, 6000);
     return () => {
       clearTimeout(timer);
       controller.abort();

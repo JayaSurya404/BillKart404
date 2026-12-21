@@ -358,19 +358,20 @@ async def reconcile(state):
     while True:
         try:
             jobs = await state.gateway.fetch(
-                "SELECT * FROM identity.claim_upi($1)", shop
+                "SELECT * FROM identity.claim_upi_v2($1)", shop
             )
             for job in jobs:
                 try:
                     status, payment = await inspect_order(state, job)
                     await state.gateway.execute(
-                        "SELECT identity.finish_upi($1,$2,$3,$4,$5,$6)",
+                        "SELECT identity.finish_upi_v2($1,$2,$3,$4,$5,$6,$7)",
                         shop,
                         job["receipt"],
                         job["provider_order"],
                         payment,
                         job["amount"],
                         status,
+                        job["lease_id"],
                     )
                 except HTTPException:
                     log.warning("Gateway verification delayed")

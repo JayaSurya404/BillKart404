@@ -43,7 +43,9 @@ async def permissions():
     )
     try:
         shop = uuid4()
-        assert not await db.fetch("SELECT * FROM identity.claim_upi($1)", shop)
+        assert not await db.fetch("SELECT * FROM identity.claim_upi_v2($1)", shop)
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await db.fetch("SELECT * FROM identity.claim_upi($1)", shop)
         assert not await db.fetch("SELECT * FROM identity.finance_claim($1)", shop)
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await db.fetch("SELECT identity.finance_report($1,0)", shop)
@@ -56,8 +58,15 @@ async def permissions():
         assert not await db.fetchval(
             "SELECT identity.bind_upi($1,$2,NULL,0)", shop, uuid4()
         )
-        await db.execute(
-            "SELECT identity.finish_upi($1,$2,NULL,NULL,0,'review')", shop, uuid4()
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await db.execute(
+                "SELECT identity.finish_upi($1,$2,NULL,NULL,0,'review')", shop, uuid4()
+            )
+        assert not await db.fetchval(
+            "SELECT identity.finish_upi_v2($1,$2,NULL,NULL,0,'review',$3)",
+            shop,
+            uuid4(),
+            uuid4(),
         )
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             await db.fetch("SELECT * FROM identity.cash_orders")
