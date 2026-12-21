@@ -20,6 +20,7 @@ async function handle(req: NextRequest) {
     "upi",
     "crm",
     "subscription",
+    "whatsapp",
     "campaigns",
     "billing",
     "finance",

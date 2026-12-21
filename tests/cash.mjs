@@ -226,6 +226,13 @@ try {
     const token = (p, label, timeout = 4500) =>
       p.locator(".paidToken").filter({ hasText: label }).waitFor({ timeout });
     await token(page, "In queue");
+    await page
+      .getByText("WhatsApp order updates (optional)", { exact: true })
+      .click();
+    await page
+      .getByText("WhatsApp is unavailable. Your receipt stays here.")
+      .waitFor();
+    assert.equal(await page.getByText("I agree · Get code").count(), 0);
     if (external) {
       await page
         .getByText("Card · Recorded at counter", { exact: true })

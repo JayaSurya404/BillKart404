@@ -33,6 +33,8 @@ from shops import router as shop_router
 from sponsorships import router as sponsor_router
 from subscriptions import router as subscription_router
 from subscriptions import run_subscriptions
+from whatsapp import router as whatsapp_router
+from whatsapp import run_whatsapp
 
 
 class Settings(BaseSettings):
@@ -40,6 +42,18 @@ class Settings(BaseSettings):
         env_file=(".env", "apps/api/.env"), extra="ignore", hide_input_in_errors=True
     )
     local_sponsors: bool = False
+    messaging_password: SecretStr = SecretStr("")
+    wa_shop_id: UUID | None = None
+    wa_waba_id: str = ""
+    wa_phone_id: str = ""
+    wa_sender: str = ""
+    wa_access_token: SecretStr = SecretStr("")
+    wa_app_secret: SecretStr = SecretStr("")
+    wa_verify_token: SecretStr = SecretStr("")
+    wa_test_recipient: SecretStr = SecretStr("")
+    wa_send_enabled: bool = False
+    wa_receipt_template: str = "billkart_paid_v1"
+    wa_ready_template: str = "billkart_ready_v1"
     gateway_password: SecretStr = Field(min_length=32)
     razorpay_shop_id: UUID | None = None
     razorpay_key_id: str = ""
@@ -129,6 +143,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             timeout=3,
             command_timeout=3,
         ) as gateway,
+        asyncpg.create_pool(
+            host=settings.postgres_host,
+            ssl=tls,
+            port=settings.postgres_port,
+            database="billkart",
+            user="bk_messaging",
+            password=settings.messaging_password.get_secret_value(),
+            min_size=0,
+            max_size=3,
+            timeout=3,
+            command_timeout=4,
+        ) as messaging,
         httpx2.AsyncClient(timeout=6, follow_redirects=False) as http,
         Redis(
             host=settings.redis_host,
@@ -147,10 +173,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.settings = settings
         app.state.cache = cache
         app.state.gateway = gateway
+        app.state.messaging = messaging
+        app.state.wa_verified_until = 0.0
+        app.state.wa_templates = {}
         workers = [
             asyncio.create_task(run_live(app.state)),
             asyncio.create_task(retention(app.state)),
         ]
+        if (
+            settings.environment == "local"
+            and settings.messaging_password.get_secret_value()
+        ):
+            workers.append(asyncio.create_task(run_whatsapp(app.state)))
         if enabled(settings):
             workers.append(asyncio.create_task(reconcile(app.state)))
             workers.append(asyncio.create_task(run_finance(app.state)))
@@ -204,6 +238,7 @@ app.include_router(operations_router)
 app.include_router(router)
 app.include_router(crm_router)
 app.include_router(subscription_router)
+app.include_router(whatsapp_router)
 app.include_router(campaign_router)
 app.include_router(billing_router)
 app.include_router(gateway_router)

@@ -13,11 +13,42 @@ from fastapi import FastAPI, Request, Response
 sys.path.insert(0, "apps/api")
 from gateway import enabled, valid_signature
 from main import Settings
+from whatsapp import challenge, sender
 
 cfg = Settings()
 if not enabled(cfg):
     raise SystemExit("Test gateway required")
 app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)
+if "--whatsapp" in sys.argv:
+    if not sender(cfg):
+        raise SystemExit(
+            "Configure the test WhatsApp account and verification secrets first"
+        )
+    app.state.settings = cfg
+    app.get("/v1/whatsapp/webhook")(challenge)
+
+    @app.post("/v1/whatsapp/webhook")
+    async def meta_delivery(request: Request):
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > 262144:
+                return Response(status_code=413)
+            raw.extend(chunk)
+        sig = request.headers.get("x-hub-signature-256", "")
+        if not sig.startswith("sha256=") or not valid_signature(
+            cfg.wa_app_secret, raw, sig[7:]
+        ):
+            return Response(status_code=403)
+        async with httpx2.AsyncClient() as local:
+            result = await local.post(
+                "http://127.0.0.1:8000/v1/whatsapp/webhook",
+                content=bytes(raw),
+                headers={
+                    "x-hub-signature-256": sig,
+                    "content-type": "application/json",
+                },
+            )
+        return Response(status_code=result.status_code)
 
 
 @app.post("/v1/gateway/webhook")
@@ -80,6 +111,8 @@ async def run():
         if not re.fullmatch(r"[a-z0-9-]+\.ngrok-free\.dev", host or ""):
             raise SystemExit("Check sandbox domain")
     config = Path(os.environ["LOCALAPPDATA"]) / "ngrok" / "ngrok.yml"
+    if "--whatsapp" in sys.argv:
+        print(f"Meta callback https://{host}/v1/whatsapp/webhook", flush=True)
     image = "ngrok/ngrok@sha256:f4aecc0b87f9c830930268d0f607aa27866a7a486da99b35d7bf3ffd72c9636e"
     name = "billkart-test-hook-" + os.urandom(5).hex()
     proc = await asyncio.create_subprocess_exec(

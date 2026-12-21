@@ -11,6 +11,7 @@ import {
   Wallet,
   Contact,
   Megaphone,
+  MessageSquare,
   CreditCard,
   Settings,
   Plus,
@@ -147,6 +148,7 @@ export function Navigation<T extends Shop>({
                       <small>Business</small>
                       {go("customers", "Customers", Contact)}
                       {go("campaigns", "Campaigns", Megaphone)}
+                      {go("whatsapp", "WhatsApp", MessageSquare)}
                       {go("subscription", "Subscription", CreditCard)}
                     </>
                   )}

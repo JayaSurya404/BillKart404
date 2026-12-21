@@ -483,12 +483,14 @@ Payment remains unavailable until the genuine integration is complete.
 
 ### Verification
 
-- [ ] A real WhatsApp message is received.
-- [ ] Provider message IDs are stored.
-- [ ] Delivery statuses are recorded.
-- [ ] Duplicate events do not cause repeated receipts.
-- [ ] Opt-outs work.
-- [ ] Messaging failure does not block payment confirmation.
+- [x] A real WhatsApp message is received.
+- [x] Provider message IDs are stored.
+- [x] Delivery statuses are recorded.
+- [x] Duplicate events do not cause repeated receipts.
+- [x] Opt-outs work.
+- [x] Messaging failure does not block payment confirmation.
+
+Verified with the [Meta test account and local test shop](phase-12a-whatsapp.md#verification-evidence). Production sending remains disabled.
 
 ---
 

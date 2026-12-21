@@ -22,6 +22,13 @@ if (!gateway) {
 }
 if (!/^[0-9a-f]{64}$/.test(gateway))
   throw Error("Invalid gateway role configuration");
+let messaging = env.MESSAGING_PASSWORD;
+if (!messaging) {
+  messaging = randomBytes(32).toString("hex");
+  appendFileSync(".env", "\nMESSAGING_PASSWORD=" + messaging + "\n");
+}
+if (!/^[0-9a-f]{64}$/.test(messaging))
+  throw Error("Invalid local messaging role configuration");
 const sql = [
   "001_identity",
   "002_shops",
@@ -44,6 +51,7 @@ const sql = [
   "019_billing",
   "020_crm",
   "021_subscriptions",
+  "022_whatsapp",
   "023_staff_access",
   "024_payment_coverage",
   "027_campaigns",
@@ -74,6 +82,8 @@ const result = spawnSync(
       password +
       "\n\\set gateway_password " +
       gateway +
+      "\n\\set messaging_password " +
+      messaging +
       "\n" +
       sql +
       "\nINSERT INTO identity.pilot_policy(mode) VALUES('local') ON CONFLICT DO NOTHING;",
