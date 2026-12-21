@@ -169,8 +169,15 @@ export function useCash(
     (!!staff && !!receipt) ||
     expired ||
     (paid && (!receipt?.token || receipt.stage === "collected"));
+  const canRefreshReturn =
+    !staff &&
+    paid &&
+    finished &&
+    receipt.returned < receipt.total &&
+    !["external_card", "external_upi"].includes(receipt.method);
   useEffect(() => {
-    if (!ticket || ticket.lines || finished || pending) return;
+    if (!ticket || ticket.lines || (finished && !canRefreshReturn) || pending)
+      return;
     let active = true;
     const controller = new AbortController();
     let timer: number,
@@ -234,44 +241,48 @@ export function useCash(
           );
       } finally {
         running = false;
-        if (active)
+        if (active && !finished)
           timer = window.setTimeout(status, again ? 0 : live ? 15000 : 6000);
         again = false;
       }
     }
-    void status();
-    const stop = staff
-      ? undefined
-      : subscribe(
-          async () => {
-            const res = await fetch(
-              "/public-menu/" + encodeURIComponent(code) + "?action=watch",
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ attempt: ticket.attempt }),
-                signal: AbortSignal.any([
-                  controller.signal,
-                  AbortSignal.timeout(8000),
-                ]),
-                cache: "no-store",
-              },
-            );
-            if (!res.ok) throw Error();
-            return res.json();
-          },
-          status,
-          (value) => {
-            if (live && !value) void status();
-            live = value;
-          },
-        );
+    if (!finished) void status();
+    const stop =
+      staff || finished
+        ? undefined
+        : subscribe(
+            async () => {
+              const res = await fetch(
+                "/public-menu/" + encodeURIComponent(code) + "?action=watch",
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ attempt: ticket.attempt }),
+                  signal: AbortSignal.any([
+                    controller.signal,
+                    AbortSignal.timeout(8000),
+                  ]),
+                  cache: "no-store",
+                },
+              );
+              if (!res.ok) throw Error();
+              return res.json();
+            },
+            status,
+            (value) => {
+              if (live && !value) void status();
+              live = value;
+            },
+          );
     window.addEventListener("online", status);
-    document.addEventListener("visibilitychange", status);
+    const onVisible = () => {
+      if (!document.hidden) void status();
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stop?.();
       window.removeEventListener("online", status);
-      document.removeEventListener("visibilitychange", status);
+      document.removeEventListener("visibilitychange", onVisible);
       active = false;
       controller.abort();
       clearTimeout(timer);
@@ -282,6 +293,7 @@ export function useCash(
     staff,
     ticket,
     finished,
+    canRefreshReturn,
     ta,
     pending,
     clear,
@@ -476,7 +488,16 @@ export function useCash(
       {!receipt && <b>{ta ? "ஆர்டர் நிலை" : "Order status"}</b>}
       {error && <div role="alert">{error}</div>}
       {finished ? (
-        <button onClick={dismiss}>{ta ? "முடிந்தது" : "Done"}</button>
+        <>
+          {canRefreshReturn && (
+            <button disabled={pending} onClick={() => send()}>
+              {ta ? "திருப்பிய தொகையைச் சரிபார்" : "Check refund status"}
+            </button>
+          )}
+          <button disabled={pending} onClick={dismiss}>
+            {ta ? "முடிந்தது" : "Done"}
+          </button>
+        </>
       ) : (
         <button disabled={pending} onClick={() => send()}>
           {pending

@@ -199,7 +199,18 @@ try {
     ),
     "1",
   );
-  if (process.env.BILLKART_LIVE_TEST === "1") {
+  if (process.env.BILLKART_CANCEL_TEST === "1") {
+    fixture(`INSERT INTO identity.memberships VALUES('${shop}','${shop}','owner');
+      SELECT identity.cancel_cash(shop_id,reference,'pending','customer') FROM identity.cash_orders WHERE shop_id='${shop}'`);
+    await page.reload();
+    await page.getByText("Cancelled · no payment due").waitFor();
+    assert.equal(
+      fixture(
+        `SELECT count(*) FROM identity.cash_orders WHERE shop_id='${shop}' AND fulfilment='cancelled' AND token IS NULL AND received_at IS NULL`,
+      ),
+      "1",
+    );
+  } else if (process.env.BILLKART_LIVE_TEST === "1") {
     // Test only this disposable shop. Drive the actual counter and kitchen functions.
     const wake = page.waitForEvent("websocket").then((ws) =>
       ws.waitForEvent("framereceived", {
@@ -212,9 +223,10 @@ try {
     await fallback.route("**/*?action=watch", (route) => route.abort());
     await fallback.goto(page.url());
     await fallback.getByText(/Unpaid · pay at counter/).waitFor();
-    const external = process.env.BILLKART_EXTERNAL_TEST === "1";
+    const upi = process.env.BILLKART_EXTERNAL_TEST === "upi";
+    const external = upi || process.env.BILLKART_EXTERNAL_TEST === "1";
     const settle = external
-      ? "identity.external_counter(shop_id,reference,'external_card',total)"
+      ? `identity.external_counter(shop_id,reference,'${upi ? "external_upi" : "external_card"}',total)`
       : "identity.cash_counter(shop_id,reference,total)";
     fixture(`INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES('${shop}',''::bytea,'00:00');
       INSERT INTO identity.memberships VALUES('${shop}','${shop}','owner');
@@ -235,7 +247,9 @@ try {
     assert.equal(await page.getByText("I agree · Get code").count(), 0);
     if (external) {
       await page
-        .getByText("Card · Recorded at counter", { exact: true })
+        .getByText((upi ? "UPI" : "Card") + " · Recorded at counter", {
+          exact: true,
+        })
         .waitFor();
       assert.equal(await page.getByText(/Tender|Change|Verified/).count(), 0);
     }
@@ -261,6 +275,20 @@ try {
     stage("collected");
     await token(page, "Collected", 10000);
     await token(fallback, "Collected", 10000);
+    if (!external) {
+      await page.getByText("Check refund status").waitFor();
+      await context.setOffline(true);
+      assert.equal(
+        fixture(
+          `SELECT identity.reserve_refund(shop_id,reference,gen_random_uuid(),total,total,'return','cash') FROM identity.cash_orders WHERE shop_id='${shop}'`,
+        ),
+        "processed",
+      );
+      await context.setOffline(false);
+      await page.getByText("Refunded · ₹333.50").waitFor();
+      await token(page, "Collected");
+      assert.equal(await page.getByText("Check refund status").count(), 0);
+    }
     await fallback.close();
     console.log(
       "Guest socket, polling-only tab, offline recovery and collection passed",

@@ -20,7 +20,17 @@ Outputs live under app/build/outputs/apk and app/build/outputs/bundle. The devel
 
 The packaged Capacitor home opens shops and account in the system browser. OAuth and session storage stay with the existing browser flow. No native token store, password copy or remote Capacitor bridge. The only development links are billkart-dev://merchant/shops and billkart-dev://merchant/account. They carry no credentials. Release navigation stays disabled until a reviewed HTTPS origin and verified App Links are configured.
 
-Android 36 x86_64 emulator evidence includes debug APK install, visible merchant home, browser dispatch to shops, account deep link and rejection of an admin route. Chrome offline tests cover cache scope, failed POST and reconnect. No physical installation, authenticated device login or OS-level PWA installation claimed.
+Android 36 x86_64 emulator evidence includes debug APK install, visible merchant home, browser dispatch to shops, account deep link and rejection of an admin route. Chrome offline tests cover cache scope, failed POST and reconnect.
+
+## Physical Android verification
+
+On Android API 36 the debug APK opened the merchant web app and the owner confirmed the authenticated Madurai dashboard. Guest checkout ran in the phone web app with a signed-in desktop counter and kitchen. Each mock sale used one ₹25 Filter Coffee.
+
+- Razorpay Test Mode UPI reached collection. The counter rejected ₹25.01 for a ₹25 refund. The provider processed one full refund and the refreshed phone receipt showed the return alongside collection.
+- Cash showed ₹30 tender and ₹5 change. External UPI and card displayed “Recorded at counter”. All three reached collection. External records exercise staff entry only. No bank transfer or physical terminal transaction occurred.
+- Cancelling an unpaid order produced no payment or token. Removing just the USB web route and reloading showed the offline screen. Restoring the route and tapping Try again recovered the same cancelled order and menu. USB reconnects can clear reverse routes. Check adb reverse --list and restore adb reverse tcp:3000 tcp:3000 on the selected device.
+
+Collected guest receipts with a refundable balance recheck when visible again, on reconnect or via Check refund status. They do not poll continuously. Use the disposable shop in tests/cash.mjs with BILLKART_LIVE_TEST=1 for the collected cash refund on reconnect. Set BILLKART_EXTERNAL_TEST to upi or 1 for external UPI or card. Run BILLKART_CANCEL_TEST=1 separately for cancellation. Roll back by restoring the prior guest receipt component and rebuilding the web app. No schema change is required.
 
 ## Release gates
 

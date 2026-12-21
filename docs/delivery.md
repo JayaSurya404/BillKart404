@@ -38,3 +38,7 @@ The owner approved the merchant, customer and admin redesign and the tested orde
 On 21 December 2026 the isolated Madurai demo shop had four categories and 16 products. A ₹55 Razorpay Test Mode card order and a ₹15 Test Mode UPI order each produced one matching provider capture and one distinct kitchen token. Both reached collected. The dashboard excluded ₹70 in test payments from net sales and drawer cash. The UPI test used Chrome with an emulated iPhone profile and the [Razorpay test UPI ID](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/). Desktop showed a QR. The first mobile attempt ended before provider submission. Reopening the same order and using the UPI ID field succeeded. Receipt verification survived reload.
 
 These checks did not exercise a real banking app, a live payment or webhook redelivery. Shop data and environment settings stay local. Production remains on hold. For a UI rollback restore the previous web and Android sources and bump the offline cache version again. Retain order records and reconcile any outstanding test payments before changing gateway settings.
+
+## Physical mobile checkout follow-up
+
+Android guest checkout passed for cash with change, external UPI and card records, unpaid cancellation and recovery after a USB outage. Razorpay Test Mode processed one full UPI refund. Collected receipts now support refund checks without continuous polling. See [mobile evidence](phase-14-mobile.md). Live payments and store distribution remain gated.
