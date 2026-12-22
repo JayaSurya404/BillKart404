@@ -12,11 +12,12 @@ import asyncpg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from redis.asyncio import Redis
+from websockets.asyncio.client import connect
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 from finance import Refund
 from finance import reserve as reserve_refund
-from kitchen import CHANNEL, Action, board, deliver
+from kitchen import CHANNEL, Action, board, deliver, issue
 from main import Settings
 from menu import Category, Modifier, ServiceWindow, save_menu
 from public_menu import (
@@ -166,7 +167,30 @@ async def run():
                 raise AssertionError("Expected a rolled back external receipt")
             print("Both staff-recorded tenders and retries passed")
 
-            tokens = await asyncio.gather(*(pay(routes[i % 2]) for i in range(16)))
+            async def attach(ws):
+                ticket = await issue(cache, f"{shop.id}:{actor}")
+                await ws.send(ticket["ticket"])
+                assert await asyncio.wait_for(ws.recv(), 5) == "refresh"
+                async with pool.acquire() as db, db.transaction():
+                    await owner(db)
+                    return await board(db, shop.id)
+
+            url = "ws://127.0.0.1:8000/v1/live"
+            origin = "http://127.0.0.1:3000"
+            async with connect(url, origin=origin) as primary:
+                initial = await attach(primary)
+                async with connect(url, origin=origin) as second:
+                    baseline = await attach(second)
+                    assert initial == baseline and baseline["paid_count"] == 0
+                tokens = await asyncio.gather(*(pay(routes[i % 2]) for i in range(16)))
+                assert await asyncio.wait_for(primary.recv(), 10) == "refresh"
+                async with connect(url, origin=origin) as restored:
+                    recovered = await attach(restored)
+                    assert recovered["paid_count"] - baseline["paid_count"] == 16
+                    assert sorted(o["token"] for o in recovered["orders"]) == sorted(
+                        tokens
+                    )
+            print("Second kitchen socket recovered all missed payments after reconnect")
             assert sorted(tokens) == list(range(1, 17))
             async with asyncio.timeout(10):
                 async for event in pub.listen():
@@ -177,6 +201,7 @@ async def run():
             async with pool.acquire() as db, db.transaction():
                 await owner(db)
                 first = await board(db, shop.id)
+                assert first["cursor"] == recovered["cursor"]
                 assert first["cursor"] == first["paid_count"] == 16
                 orders = first["orders"]
                 assert len(orders) == 16

@@ -53,26 +53,47 @@ async function api(action: string, body?: object) {
 function beep(ctx: AudioContext) {
   const tone = ctx.createOscillator(),
     gain = ctx.createGain();
-  tone.frequency.value = 740;
-  gain.gain.setValueAtTime(0.12, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.42);
+  // Give the phone audio output time to wake before the sustained note.
+  const start = ctx.currentTime + 0.08;
+  tone.frequency.value = 880;
+  gain.gain.setValueAtTime(0.001, start);
+  gain.gain.exponentialRampToValueAtTime(0.3, start + 0.03);
+  gain.gain.setValueAtTime(0.3, start + 0.55);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + 0.85);
   tone.connect(gain).connect(ctx.destination);
-  tone.start();
-  tone.stop(ctx.currentTime + 0.45);
+  tone.start(start);
+  tone.stop(start + 0.86);
 }
 export default function Kitchen() {
   const [board, setBoard] = useState<Board>();
   const [live, setLive] = useState(false);
   const [sound, setSound] = useState(false);
+  const [soundWarning, warn] = useState("");
+  const [fresh, setFresh] = useState(false);
+  const revision = useRef(0);
   const [message, notice] = useState("Loading orders…");
   const [busy, setBusy] = useState(false);
   const audio = useRef<AudioContext | null>(null);
+  function stopSound(reason: string) {
+    const ctx = audio.current;
+    audio.current = null;
+    if (ctx && ctx.state !== "closed") void ctx.close();
+    setSound(false);
+    warn(reason);
+  }
   const reload = useRef<() => void>(() => {});
   useEffect(() => {
     let active = true,
       running = false,
       again = false;
     let previous: Pick<Board, "cursor" | "paid_count"> | undefined;
+    let alertUntil = 0;
+    let paidNotice = "";
+    function offline() {
+      revision.current++;
+      setFresh(false);
+      notice("Connection lost. Waiting for the latest orders…");
+    }
     async function read() {
       if (!active) return;
       if (running) {
@@ -80,33 +101,33 @@ export default function Kitchen() {
         return;
       }
       running = true;
+      const version = revision.current;
       try {
         const next: Board = await api("kitchen");
-        if (!active) return;
+        if (!active || version !== revision.current) return;
         if (previous && next.cursor < previous.cursor) return;
+        setFresh(true);
         const count = previous ? next.paid_count - previous.paid_count : 0;
-        if (count > 0 && audio.current) {
+        if (count > 0 && audio.current?.state === "running") {
           try {
             beep(audio.current);
           } catch {
-            setSound(false);
-            audio.current = null;
+            stopSound("Sound unavailable. Check your browser settings.");
           }
         }
-        notice(
-          count > 0
-            ? count +
-                " new paid order" +
-                (count === 1 ? "" : "s") +
-                " since last update"
-            : "",
-        );
+        if (count > 0) {
+          paidNotice = count + " new paid order" + (count === 1 ? "" : "s");
+          alertUntil = Date.now() + 10000;
+        }
+        notice(Date.now() < alertUntil ? paidNotice : "");
         previous = { cursor: next.cursor, paid_count: next.paid_count };
         setBoard(next);
       } catch (e) {
         if (!active) return;
+        setFresh(false);
         if (e instanceof Error && ["401", "403"].includes(e.message)) {
           previous = undefined;
+          alertUntil = 0;
           setBoard(undefined);
           notice("Access denied. Check your sign-in and shop role.");
         } else
@@ -124,51 +145,72 @@ export default function Kitchen() {
     const stop = subscribe(() => api("socket", {}), read, setLive);
     const poll = window.setInterval(read, 15000);
     window.addEventListener("online", read);
+    window.addEventListener("offline", offline);
     document.addEventListener("visibilitychange", read);
     return () => {
       active = false;
       stop();
       clearInterval(poll);
       window.removeEventListener("online", read);
+      window.removeEventListener("offline", offline);
       document.removeEventListener("visibilitychange", read);
       void audio.current?.close();
       audio.current = null;
     };
   }, []);
   async function advance(order: Ticket) {
+    if (!fresh || busy) return;
     setBusy(true);
     try {
       await api("kitchen", {
         reference: order.reference,
         stage: steps[order.stage],
       });
-      reload.current();
     } catch (e) {
-      reload.current();
       notice(
         e instanceof Error && e.message === "409"
           ? "Already changed on another screen. Refresh the queue."
           : "Update failed. Refresh before retrying.",
       );
     } finally {
+      revision.current++;
+      setFresh(false);
+      reload.current();
       setBusy(false);
     }
   }
   async function toggle() {
     if (audio.current) {
-      void audio.current.close();
-      audio.current = null;
-      setSound(false);
+      stopSound("");
       return;
     }
+    let ctx: AudioContext | null = null;
     try {
-      const ctx = new AudioContext();
-      await ctx.resume();
+      ctx = new AudioContext();
       audio.current = ctx;
+      await ctx.resume();
+      if (audio.current !== ctx) return;
+      if (ctx.state !== "running") throw Error();
+      ctx.onstatechange = () => {
+        if (ctx && audio.current === ctx && ctx.state !== "running")
+          stopSound(
+            "Sound interrupted. Turn sound on again to hear new orders.",
+          );
+      };
       beep(ctx);
+      warn("");
       setSound(true);
     } catch {
-      notice("Sound unavailable. Check browser settings.");
+      if (audio.current === ctx)
+        stopSound("Sound unavailable. Check your browser settings.");
+    }
+  }
+  function testSound() {
+    try {
+      if (audio.current?.state !== "running") throw Error();
+      beep(audio.current);
+    } catch {
+      stopSound("Sound unavailable. Check your browser settings.");
     }
   }
   return (
@@ -184,15 +226,19 @@ export default function Kitchen() {
               <h1>Kitchen queue</h1>
             </div>
             <div className="queueTools">
-              <span>{live ? "Live" : "Polling"}</span>
+              <span>
+                {fresh ? (live ? "Live" : "Polling") : "Awaiting sync"}
+              </span>
               <button onClick={() => reload.current()}>Refresh</button>
               <button aria-pressed={sound} onClick={toggle}>
                 {sound ? <Volume2 size={17} /> : <VolumeX size={17} />}Sound{" "}
                 {sound ? "on" : "off"}
               </button>
+              {sound && <button onClick={testSound}>Test sound</button>}
             </div>
           </div>
           <div role="status">{message}</div>
+          {soundWarning && <div role="alert">{soundWarning}</div>}
           {board && (
             <div className="lanes">
               {(Object.keys(steps) as Ticket["stage"][]).map((stage) => {
@@ -242,7 +288,10 @@ export default function Kitchen() {
                         {stage === "ready" && board.role === "kitchen" ? (
                           <p>Awaiting counter pickup</p>
                         ) : (
-                          <button disabled={busy} onClick={() => advance(o)}>
+                          <button
+                            disabled={busy || !fresh}
+                            onClick={() => advance(o)}
+                          >
                             {labels[stage]}
                           </button>
                         )}
