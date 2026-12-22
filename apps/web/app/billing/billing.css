@@ -194,3 +194,60 @@
     display: none;
   }
 }
+
+.billing .returnPanel {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: #f5faf7;
+  border: 1px solid #b5cfc4;
+  border-radius: 16px;
+}
+.billing .returnPanel [hidden] {
+  display: none;
+}
+.billing .returnPanel input[type="number"] {
+  max-width: 9rem;
+}
+.billing .returnPanel label {
+  margin: 0.75rem 0;
+}
+.billing .returnPanel select {
+  margin: 0.5rem;
+}
+@media print {
+  .billing .returnPanel,
+  .billing .creditStart {
+    display: none;
+  }
+  .billing .paper {
+    color: black;
+  }
+}
+
+.billing .paper .taxSummary {
+  margin-top: 16px;
+  padding: 12px;
+  break-inside: avoid;
+}
+.billing .paper .taxSummary h3 {
+  margin: 0;
+}
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  .billing .paper .taxSummary {
+    padding: 0;
+    border: 0;
+  }
+  .billing .paper h2 {
+    break-after: avoid;
+  }
+  .billing .paper .billRow {
+    gap: 6px;
+    padding-block: 8px;
+  }
+  .billing .actions {
+    display: none;
+  }
+}

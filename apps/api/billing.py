@@ -55,10 +55,19 @@ class Sale(Input):
     confirm: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
 
-class Credit(Input):
+class ReturnSelection(Input):
+    original: str = Field(pattern="^[A-Z0-9/-]{1,16}$")
+    lines: list[Line] | None = Field(default=None, min_length=1, max_length=30)
+
+
+class CreditPreview(ReturnSelection):
+    action: Literal["credit_preview"]
+
+
+class Credit(ReturnSelection):
     action: Literal["credit"]
     request: UUID
-    original: str = Field(pattern="^[A-Z0-9/-]{1,16}$")
+    confirm: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
     reason: Literal["return", "error", "cancelled"]
     returned: Literal[True]
 
@@ -194,8 +203,83 @@ async def document(db, s, key, number):
     return json.loads(key.decrypt(blob[:12], blob[12:], s.bytes + number.encode()))
 
 
+def portion(line, start, qty):
+    # Round cumulative amounts, then subtract. Final slices absorb odd paise.
+    def cumulative(n):
+        gross = rounded(line["total"] * n, line["qty"])
+        tax = rounded((line["cgst"] + line["sgst"]) * gross, line["total"])
+        return {
+            "total": gross,
+            "base": gross - tax,
+            "cgst": tax // 2,
+            "sgst": tax - tax // 2,
+        }
+
+    end = start + qty
+    ensure(0 <= start < end <= line["qty"])
+    before, after = cumulative(start), cumulative(end)
+    amounts = {k: after[k] - before[k] for k in before}
+    ensure(
+        amounts["total"] > 0 and (end == line["qty"] or after["total"] < line["total"])
+    )
+    return {**line, **amounts, "qty": qty}
+
+
+async def credit_quote(db, s, key, body):
+    doc = await document(db, s, key, body.original)
+    ensure(not doc.get("original"))
+    used = {}
+    prior = 0
+    for row in await db.fetch(
+        "SELECT sealed,number,total FROM identity.bills WHERE shop_id=$1 AND original=$2",
+        s,
+        body.original,
+    ):
+        blob = row["sealed"]
+        note = json.loads(
+            key.decrypt(blob[:12], blob[12:], s.bytes + row["number"].encode())
+        )
+        prior += row["total"]
+        for line in note["lines"]:
+            ident = line["id"]
+            used[ident] = used.get(ident, 0) + line["qty"]
+    remaining = {l["id"]: l["qty"] - used.get(l["id"], 0) for l in doc["lines"]}
+    ensure(all(x >= 0 for x in remaining.values()))
+    selected = (
+        {str(l.id): l.qty for l in body.lines}
+        if body.lines
+        else {k: v for k, v in remaining.items() if v}
+    )
+    ensure(selected and (not body.lines or len(selected) == len(body.lines)))
+    ensure(all(q <= remaining.get(k, 0) for k, q in selected.items()))
+    lines = [
+        portion(l, used.get(l["id"], 0), selected[l["id"]])
+        for l in doc["lines"]
+        if l["id"] in selected
+    ]
+    total = sum(l["total"] for l in lines)
+    full = prior + total == doc["total"]
+    doc.update(
+        original=body.original,
+        original_date=doc["issued"],
+        kind="Credit note",
+        token=None,
+        lines=lines,
+        total=total,
+        tax=sum(l["cgst"] + l["sgst"] for l in lines),
+        prior_credit=prior,
+        final_credit=full,
+    )
+    return doc
+
+
 async def issue(db, s, key, body: Sale | Credit, now):
-    digest = fingerprint(body.model_dump(mode="json"))
+    payload = body.model_dump(mode="json")
+    if isinstance(body, Credit) and body.lines is None and body.confirm is None:
+        # Preserve request digests for pre-034 full returns.
+        payload.pop("lines")
+        payload.pop("confirm")
+    digest = fingerprint(payload)
     old = await db.fetchrow(
         "SELECT number,digest FROM identity.bills WHERE shop_id=$1 AND request=$2",
         s,
@@ -208,21 +292,19 @@ async def issue(db, s, key, body: Sale | Credit, now):
     token = None
     if isinstance(body, Credit):
         original = body.original
-        doc = await document(db, s, key, original)
-        ensure(not doc.get("original"))
-        doc.update(
-            original=original,
-            original_date=doc["issued"],
-            kind="Credit note",
-            reason=body.reason,
-            token=None,
-        )
+        doc = await credit_quote(db, s, key, body)
+        if body.confirm is None:
+            ensure(body.lines is None and doc["prior_credit"] == 0)
+        else:
+            ensure(body.confirm == fingerprint(doc).hex())
+        doc["reason"] = body.reason
         prefix = "CN"
-        await db.execute(
-            "UPDATE identity.turns SET stage='cancelled',revision=revision+1 WHERE shop_id=$1 AND number=$2 AND stage<>'done'",
-            s,
-            original,
-        )
+        if doc["final_credit"]:
+            await db.execute(
+                "UPDATE identity.turns SET stage='cancelled',revision=revision+1 WHERE shop_id=$1 AND number=$2 AND stage NOT IN ('done','cancelled')",
+                s,
+                original,
+            )
     else:
         ensure(len({x.id for x in body.lines}) == len(body.lines))
         blob = await db.fetchval(
@@ -284,8 +366,8 @@ async def issue(db, s, key, body: Sale | Credit, now):
         nonce, json.dumps(doc).encode(), s.bytes + number.encode()
     )
     await db.execute(
-        """INSERT INTO identity.bills(shop_id,number,request,digest,issued,original,payment,total,tax,sealed)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)""",
+        """INSERT INTO identity.bills(shop_id,number,request,digest,issued,original,payment,total,tax,sealed,prior_credit)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)""",
         s,
         number,
         body.request,
@@ -296,6 +378,7 @@ async def issue(db, s, key, body: Sale | Credit, now):
         doc["total"],
         doc["tax"],
         sealed,
+        doc.get("prior_credit", 0),
     )
     if token:
         await db.execute(
@@ -315,6 +398,9 @@ async def register(s, body, ctx) -> dict:
     await db.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", str(s))
     await db.execute("SELECT pg_advisory_xact_lock(hashtextextended($1,51))", str(s))
     now = datetime.now(IST)
+    if isinstance(body, CreditPreview):
+        doc = await credit_quote(db, s, key, body)
+        return {**doc, "quote": fingerprint(doc).hex()}
     if isinstance(body, (Sale, Credit)):
         return await issue(db, s, key, body, now)
     if isinstance(body, (View, Drawer)):
@@ -458,7 +544,7 @@ async def register(s, body, ctx) -> dict:
 @router.post("/billing")
 async def billing(
     shop_id: UUID,
-    body: View | Drawer | Sale | Credit | Adjust | Setup | Turn,
+    body: View | Drawer | Sale | Credit | CreditPreview | Adjust | Setup | Turn,
     request: Request,
     ctx=shop_context,
 ):

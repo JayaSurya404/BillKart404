@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Workspace } from "../workspace";
 import { Printer, ReceiptText, Plus } from "lucide-react";
 import "./billing.css";
+import { scanMatch } from "./scanner";
+import { Paper, money, stamp, tender, type Bill, type Summary } from "./paper";
 
 type Product = {
   id: string;
@@ -20,41 +22,6 @@ type Product = {
   loose: number;
   revision: number;
   stock_rev: number;
-};
-type Summary = {
-  number: string;
-  original?: string;
-  payment: string;
-  total: number;
-  tax: number;
-};
-type Bill = Summary & {
-  kind: string;
-  issued: string;
-  token: number | null;
-  quote?: string;
-  reason?: string;
-  original_date?: string;
-  seller: {
-    name: string;
-    address: string;
-    pin: string;
-    gstin: string;
-    tax: string;
-  };
-  lines: {
-    name: string;
-    qty: number;
-    grams: number | null;
-    price: number;
-    hsn: string;
-    sku: string;
-    total: number;
-    rate: number;
-    cgst: number;
-    sgst: number;
-    base: number;
-  }[];
 };
 type Register = {
   items: Product[];
@@ -85,16 +52,6 @@ type Register = {
   tax: number;
 };
 type Line = { id: string; qty: number };
-const tender: Record<string, string> = {
-  cash: "Cash",
-  external_upi: "External UPI",
-  external_card: "External card",
-  test_upi: "Test UPI",
-  test_card: "Test card",
-};
-const money = (p: number) => "₹" + (p / 100).toFixed(2);
-const stamp = (v: string) =>
-  new Date(v).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 async function call<T>(body: object): Promise<T> {
   const id = new URLSearchParams(location.search).get("shop") ?? "";
   const result = await fetch(
@@ -111,78 +68,155 @@ async function call<T>(body: object): Promise<T> {
     throw Error(
       result.status === 403 || result.status === 401
         ? "Sign in as the shop owner."
-        : result.status === 409
-          ? "Check stock, tax settings, duplicate codes and recent changes. Refresh before retrying."
-          : result.status === 422
-            ? "Check quantities, codes and rates."
-            : "Unable to confirm. Check history before retrying.",
+        : result.status === 409 &&
+            "action" in body &&
+            (body.action === "credit" || body.action === "credit_preview")
+          ? "Return unavailable. Check previous credits and remaining quantities before retrying."
+          : result.status === 409
+            ? "Check stock, tax settings, duplicate codes and recent changes. Refresh before retrying."
+            : result.status === 422
+              ? "Check quantities, codes and rates."
+              : "Unable to confirm. Check history before retrying.",
     );
   return result.json();
 }
-function Paper({ bill: b }: { bill: Bill }) {
+function Returns({
+  bill,
+  perform,
+  posted,
+}: {
+  bill: Bill;
+  perform: (fn: () => Promise<void>) => void;
+  posted: (note: Bill) => Promise<void>;
+}) {
+  const [available, setAvailable] = useState<Bill>();
+  const [review, setReview] = useState<{
+    preview: Bill;
+    lines: Line[];
+    request: string;
+    reason: string;
+  }>();
+  const original = bill.number;
+  if (!available)
+    return (
+      <button
+        className="creditStart"
+        onClick={() =>
+          perform(async () => {
+            setAvailable(
+              await call<Bill>({ action: "credit_preview", original }),
+            );
+          })
+        }
+      >
+        Check return balance
+      </button>
+    );
   return (
-    <section className="paper">
-      <strong>
-        {b.quote
-          ? "Preview · No sale recorded"
-          : "Local test · Accountant review required"}
-      </strong>
-      <h2>
-        {b.kind} {b.number}
-      </h2>
-      <b>{b.seller.name}</b>
-      <div>
-        {b.seller.address} · {b.seller.pin}
-      </div>
-      {b.seller.gstin && (
-        <div>
-          GSTIN {b.seller.gstin} · State {b.seller.gstin.slice(0, 2)} · Local
-          supply · Reverse charge No
-        </div>
-      )}
-      {b.seller.tax === "Composition" && (
-        <p>
-          Composition taxable person, not eligible to collect tax on supplies
-        </p>
-      )}
-      {b.issued && <div>{stamp(b.issued)} IST · Walk-in customer</div>}
-      {b.original && (
-        <p>
-          Against {b.original} · {stamp(b.original_date!)} · {b.reason}
-        </p>
-      )}
-      {b.token && <h3>Service token #{b.token}</h3>}
-      {b.lines.map((l, i) => (
-        <div className="billRow" key={i}>
-          <div>
-            <b>{l.name}</b> {l.sku}
-            <small>
-              {l.qty}
-              {l.grams ? " g" : " units"} × {money(l.price)} /{" "}
-              {l.grams ? l.grams + " g" : "unit"}{" "}
-              {l.hsn && " · HSN/SAC " + l.hsn}
-            </small>
-            {b.seller.tax === "Regular" && (
-              <small>
-                Taxable {money(l.base)} · CGST {l.rate / 200}% {money(l.cgst)} ·
-                SGST {l.rate / 200}% {money(l.sgst)}
-              </small>
-            )}
-          </div>
-          <b>{money(l.total)}</b>
-        </div>
-      ))}
+    <form
+      className="returnPanel"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (review) {
+          const { lines, request, reason, preview } = review;
+          perform(async () =>
+            posted(
+              await call<Bill>({
+                action: "credit",
+                original,
+                request,
+                lines,
+                reason,
+                returned: true,
+                confirm: preview.quote,
+              }),
+            ),
+          );
+          return;
+        }
+        const data = new FormData(e.currentTarget);
+        const lines = available.lines
+          .map((l) => ({ id: l.id, qty: Number(data.get(l.id)) }))
+          .filter((l) => l.qty > 0);
+        const reason = String(data.get("reason"));
+        perform(async () => {
+          if (!lines.length) throw Error("Enter a quantity to return.");
+          const preview = await call<Bill>({
+            action: "credit_preview",
+            original,
+            lines,
+          });
+          setReview({ preview, lines, reason, request: crypto.randomUUID() });
+        });
+      }}
+    >
+      <h3>Credit note · {original}</h3>
       <p>
-        {tender[b.payment]} · Tax included {money(b.tax)}
+        Already credited {money(available.prior_credit ?? 0)} · Remaining{" "}
+        {money(available.total)}
       </p>
-      <h2>
-        {b.original ? "Credit" : "Total"} {money(b.total)}
-      </h2>
-      {b.payment !== "cash" && (
-        <div>Manually recorded · No gateway verification</div>
+      <div hidden={!!review}>
+        <p>Enter units or grams to return. Leave other quantities at zero.</p>
+        {available.lines.map((l) => (
+          <label key={l.id} className="billRow">
+            {l.name} · up to {l.qty}{" "}
+            {l.grams ? "g" : l.qty === 1 ? "unit" : "units"}
+            <input
+              required
+              type="number"
+              name={l.id}
+              min={0}
+              max={l.qty}
+              step={1}
+              defaultValue={0}
+            />
+          </label>
+        ))}
+        <label>
+          Reason
+          <select required name="reason">
+            <option value="">Choose reason</option>
+            <option value="return">Return</option>
+            <option value="cancelled">Cancellation</option>
+            <option value="error">Billing error</option>
+          </select>
+        </label>
+        <button type="submit">Review credit</button>
+      </div>
+      {review && (
+        <div>
+          {review.preview.lines.map((l) => (
+            <p key={l.id}>
+              {l.name} · {l.qty}{" "}
+              {l.grams ? "g" : l.qty === 1 ? "unit" : "units"} ·{" "}
+              {money(l.total)}
+            </p>
+          ))}
+          <b>
+            Return {money(review.preview.total)} · Includes tax{" "}
+            {money(review.preview.tax)}
+          </b>
+          <p>
+            {review.preview.final_credit
+              ? "Closes any open service token."
+              : "The service token stays unchanged."}{" "}
+            Adjust stock separately. This records a return without moving money.
+          </p>
+          <label>
+            <input required type="checkbox" /> I already returned{" "}
+            {money(review.preview.total)} by {tender[bill.payment]}.
+          </label>
+          <div className="actions">
+            <button type="button" onClick={() => setReview(undefined)}>
+              Edit return
+            </button>
+            <button className="primary" type="submit">
+              Record credit
+            </button>
+          </div>
+        </div>
       )}
-      {b.number && <p>Authorised signature __________________</p>}
-    </section>
+    </form>
   );
 }
 const movement: Record<string, string> = {
@@ -374,7 +408,7 @@ export default function Billing() {
       x.available &&
       x.active &&
       [x.name, x.barcode, x.sku].some((v) =>
-        v?.toLowerCase().includes(query.toLowerCase()),
+        v?.toLowerCase().includes(query.trim().toLowerCase()),
       ),
   );
   function add(p: Product) {
@@ -465,44 +499,15 @@ export default function Billing() {
                   )}
                 </div>
                 {!bill.quote && !bill.original && (
-                  <form
+                  <Returns
                     key={bill.number}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const reason = new FormData(e.currentTarget).get(
-                        "reason",
-                      );
-                      void perform(async () => {
-                        display(
-                          await call<Bill>({
-                            action: "credit",
-                            original: bill.number,
-                            reason,
-                            returned: true,
-                            request: crypto.randomUUID(),
-                          }),
-                        );
-                        await load();
-                      });
+                    bill={bill}
+                    perform={perform}
+                    posted={async (note) => {
+                      display(note);
+                      await load(data.day);
                     }}
-                  >
-                    <h3>Full credit note</h3>
-                    <p>
-                      Closes an open service token. Adjust stock separately.
-                      This action only records a return.
-                    </p>
-                    <select required name="reason" aria-label="Credit reason">
-                      <option value="">Choose reason</option>
-                      <option value="return">Return</option>
-                      <option value="cancelled">Cancellation</option>
-                      <option value="error">Billing error</option>
-                    </select>
-                    <label>
-                      <input required type="checkbox" /> I already returned{" "}
-                      {money(bill.total)} by {tender[bill.payment]}.
-                    </label>
-                    <button>Record full credit</button>
-                  </form>
+                  />
                 )}
               </>
             ) : tab === "New bill" ? (
@@ -517,12 +522,8 @@ export default function Billing() {
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && query) {
                         e.preventDefault();
-                        const matches = found.filter(
-                          (p) =>
-                            p.barcode === query ||
-                            p.sku === query.toUpperCase(),
-                        );
-                        if (matches.length === 1) add(matches[0]);
+                        const match = scanMatch(items, query);
+                        if (match) add(match);
                         else tell("Choose a matching product below.");
                       }
                     }}
