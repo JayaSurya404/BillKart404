@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     wa_verify_token: SecretStr = SecretStr("")
     wa_test_recipient: SecretStr = SecretStr("")
     wa_send_enabled: bool = False
+    wa_offer_verification: bool = False
     wa_receipt_template: str = "billkart_paid_v1"
     wa_ready_template: str = "billkart_ready_v1"
     gateway_password: SecretStr = Field(min_length=32)

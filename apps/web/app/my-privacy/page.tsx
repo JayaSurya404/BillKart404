@@ -12,6 +12,7 @@ type Profile = {
   until: string;
   visits: string[];
   offers: boolean;
+  verifiedUntil: string | null;
   suffix: string | null;
 };
 type Event = {
@@ -28,6 +29,9 @@ const date = (s: string) =>
   new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 const labels: Record<string, string> = {
   visit_saved: "Visit saved",
+  offer_verified: "WhatsApp offers verified",
+  offer_requested: "WhatsApp verification requested",
+  offer_stopped: "WhatsApp offers stopped",
   opt_in: "Offers requested",
   opt_out: "Offers disabled",
   phone: "Phone saved · offers reset",
@@ -36,6 +40,68 @@ const labels: Record<string, string> = {
   access: "Masked access report",
   grievance: "Privacy request",
 };
+function OfferVerification({ profile: p }: { profile: Profile }) {
+  const [challenge, show] = useState<{ number: string; message: string }>();
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState(false);
+  useEffect(() => {
+    if (!challenge) return;
+    const timer = setTimeout(() => show(undefined), 600000);
+    return () => clearTimeout(timer);
+  }, [challenge]);
+  if (p.verifiedUntil)
+    return <p>WhatsApp verified until {date(p.verifiedUntil)} IST.</p>;
+  return (
+    <>
+      <p>
+        Optional WhatsApp test for this shop only. Use your saved number ending
+        in {p.suffix}. Reply STOP to withdraw. Verification lasts up to 30 days.
+      </p>
+      <button
+        disabled={busy}
+        onClick={async () => {
+          wait(true);
+          fail(false);
+          show(undefined);
+          try {
+            show(
+              await privacy<{ number: string; message: string }>({
+                action: "verify_offers",
+                profile: p.id,
+                revision: p.revision,
+                consent: "wa-offers-v1",
+              }),
+            );
+          } catch {
+            fail(true);
+          } finally {
+            wait(false);
+          }
+        }}
+      >
+        {busy
+          ? "Checking…"
+          : challenge
+            ? "Replace verification code"
+            : "Verify WhatsApp for shop offers"}
+      </button>
+      {error && (
+        <p role="status">
+          Verification unavailable. Only the configured test shop and test
+          number can verify. You can still withdraw permission.
+        </p>
+      )}
+      {challenge && (
+        <p role="status">
+          Send the exact message below to +{challenge.number} in WhatsApp within
+          10 minutes, then refresh. Never forward this code.
+          <br />
+          <code style={{ overflowWrap: "anywhere" }}>{challenge.message}</code>
+        </p>
+      )}
+    </>
+  );
+}
 export default function Preferences() {
   const [mine, set] = useState<Mine>(),
     [offset, page] = useState(0),
@@ -186,8 +252,9 @@ export default function Preferences() {
                   <h3>Promotional offers · {p.offers ? "Requested" : "Off"}</h3>
                   <p>
                     Optional permission for future shop promotions. Delivery is
-                    disabled. This phone has not been verified.
+                    disabled. Saving a number alone does not verify it.
                   </p>
+                  {p.offers && <OfferVerification profile={p} />}
                   <button
                     onClick={() => run(p, p.offers ? "opt_out" : "opt_in")}
                   >

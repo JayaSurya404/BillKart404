@@ -79,6 +79,10 @@ async def control(shop_id, body: Campaign, request: Request, response: Response)
         result = json.loads(raw)
         if result.get("conflict"):
             raise HTTPException(409, "Check current status and eligibility")
+        totals = await db.fetchval("SELECT identity.campaign_totals($1)", shop_id)
+        if not totals:
+            raise HTTPException(403, "Access denied")
+        result["totals"] = json.loads(totals)
         return result
 
 

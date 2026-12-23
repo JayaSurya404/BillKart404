@@ -214,12 +214,62 @@ def associated(cfg):
     return f"wa-v1:{cfg.wa_shop_id}:{cfg.wa_phone_id}".encode()
 
 
+def offer_enabled(cfg):
+    return bool(
+        cfg.wa_offer_verification
+        and sender(cfg)
+        and re.fullmatch(r"[1-9][0-9]{7,14}", cfg.wa_sender)
+        and re.fullmatch(r"91[6-9][0-9]{9}", cfg.wa_test_recipient.get_secret_value())
+    )
+
+
+async def offer_request(cfg, db, cipher, body):
+    if not offer_enabled(cfg):
+        raise HTTPException(409, "Offer verification unavailable")
+    args = (cfg.wa_shop_id, body.profile, body.revision)
+    sealed = await db.fetchval("SELECT identity.offer_phone($1,$2,$3)", *args)
+    if not sealed:
+        raise HTTPException(409, "Offer verification unavailable")
+    try:
+        number = cipher.decrypt(
+            sealed[:12], sealed[12:], b"crm-phone-v1" + body.profile.bytes
+        ).decode()
+    except (InvalidTag, ValueError):
+        raise HTTPException(409, "Offer verification unavailable") from None
+    if not re.fullmatch(r"[+]91[6-9][0-9]{9}", number):
+        raise HTTPException(409, "Offer verification unavailable")
+    code = secrets.token_hex(16)
+    if not await db.fetchval(
+        "SELECT identity.offer_request($1,$2,$3,$4,$5,$6)",
+        *args,
+        cfg.wa_phone_id,
+        phone_tag(cfg, number[1:]),
+        digest(code),
+    ):
+        raise HTTPException(409, "Offer verification unavailable")
+    return {"number": cfg.wa_sender, "message": "BILLKART OFFERS " + code}
+
+
 async def incoming(state, msg):
     cfg = state.settings
     number = msg.get("from", "")
     if not re.fullmatch(r"[1-9][0-9]{7,14}", number):
         return
     text = msg.get("text", {}).get("body", "").strip().casefold()
+    offer = re.fullmatch("billkart offers ([0-9a-f]{32})", text)
+    if offer:
+        if offer_enabled(cfg) and hmac.compare_digest(
+            number, cfg.wa_test_recipient.get_secret_value()
+        ):
+            await state.messaging.fetchval(
+                "SELECT identity.offer_confirm($1,$2,$3,$4,$5)",
+                cfg.wa_shop_id,
+                cfg.wa_phone_id,
+                phone_tag(cfg, number),
+                digest(offer[1]),
+                datetime.fromtimestamp(int(msg["timestamp"]), UTC),
+            )
+        return
     code = re.fullmatch("billkart ([0-9a-f]{32})", text)
     nonce = cipher = None
     if code:

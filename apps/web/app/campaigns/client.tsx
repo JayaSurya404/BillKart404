@@ -15,6 +15,16 @@ type Row = {
 };
 type State = {
   rows: Row[];
+  totals: Record<
+    | "total"
+    | "awaiting"
+    | "approved"
+    | "reserved"
+    | "expired"
+    | "stopped"
+    | "rejected",
+    number
+  >;
   eligible: number;
   available: number;
   price: number | null;
@@ -190,16 +200,17 @@ export function Campaigns({ admin = false }: { admin?: boolean }) {
           {data && (
             <section>
               <h2>{admin ? "Shop requests" : "Campaign history"}</h2>
-              {!!data.rows.length && (
-                <p>
-                  On this page ·{" "}
-                  {data.rows.filter((x) => x.status === "requested").length}{" "}
-                  awaiting review ·{" "}
-                  {data.rows.filter((x) => x.status === "reserved").length}{" "}
-                  reserved · {data.rows.reduce((sum, x) => sum + x.held, 0)}{" "}
-                  credits held. Delivery reports unavailable.
-                </p>
-              )}
+              <p>
+                All pages · {data.totals.total} requests ·{" "}
+                {data.totals.awaiting} awaiting review · {data.totals.approved}{" "}
+                approved · {data.totals.reserved} reserved ·{" "}
+                {data.totals.stopped} stopped · {data.totals.rejected} rejected
+                · {data.totals.expired} expired
+              </p>
+              <p>
+                Delivery and spending reports are unavailable. Reserved credits
+                have not been spent.
+              </p>
               {!data.rows.length && <p>No requests on this page.</p>}
               {data.rows.map((x) => (
                 <article className="crRow" key={x.id}>

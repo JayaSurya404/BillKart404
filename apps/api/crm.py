@@ -72,7 +72,14 @@ class Dashboard(Strict):
     offset: int = Field(strict=True, ge=0, le=1000000, default=0)
 
 
-privacy_input = TypeAdapter(Visit | Mine | Preference | Contact | Offers)
+class VerifyOffers(Strict):
+    action: Literal["verify_offers"]
+    profile: UUID
+    revision: int = Field(strict=True, gt=0, le=2147483647)
+    consent: Literal["wa-offers-v1"]
+
+
+privacy_input = TypeAdapter(Visit | Mine | Preference | Contact | Offers | VerifyOffers)
 
 
 def normalize(value: str) -> str:
@@ -145,6 +152,11 @@ async def privacy(request: Request, response: Response, ctx=shop_context):
     except ValidationError:
         # Never reflect rejected phone input in framework validation detail.
         raise HTTPException(422, "Invalid request") from None
+    if isinstance(body, VerifyOffers):
+        from whatsapp import offer_request
+
+        await throttle(request, ctx[0], "offer-verification", 4)
+        return await offer_request(request.app.state.settings, ctx[0], ctx[2], body)
     return await change(ctx[0], ctx[2], body, request.headers.get("x-menu-session", ""))
 
 
@@ -188,6 +200,7 @@ async def retention(state):
             async with state.identity.acquire(timeout=3) as db:
                 await db.execute("SELECT identity.purge_crm()")
                 await db.execute("SELECT identity.purge_sponsors()")
+                await db.execute("SELECT identity.purge_offers()")
         except (TimeoutError, OSError, asyncpg.PostgresError, asyncpg.InterfaceError):
             log.warning("Privacy retention delayed")
         await asyncio.sleep(600)

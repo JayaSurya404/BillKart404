@@ -4,13 +4,14 @@ DO $$
 DECLARE owner_id uuid:=gen_random_uuid(); reviewer uuid:=gen_random_uuid(); s uuid:=gen_random_uuid();
  c uuid:=gen_random_uuid(); a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid();
  t timestamptz:=(((now() AT TIME ZONE 'Asia/Kolkata')::date+1)+time '10:00') AT TIME ZONE 'Asia/Kolkata';
- d uuid:=gen_random_uuid(); r jsonb;
+ d uuid:=gen_random_uuid(); r jsonb; customer_id uuid:=gen_random_uuid();
+ who bytea:=sha256(gen_random_uuid()::text::bytea); nonce bytea:=sha256(gen_random_uuid()::text::bytea);
 BEGIN
  INSERT INTO identity.shops VALUES(s,'Madurai Malli Tiffin House');
  INSERT INTO identity.memberships VALUES(s,owner_id,'owner');
  INSERT INTO identity.administrators VALUES(reviewer),(owner_id);
  INSERT INTO identity.customers(id,shop_id,subject,until_at,phone,suffix,offers)
- VALUES(c,s,gen_random_uuid(),t+interval '10 days','test','00',true);
+ VALUES(c,s,customer_id,t+interval '10 days','test','00',true);
  PERFORM set_config('billkart.user_id',owner_id::text,true);
  SET LOCAL ROLE bk_identity;
  ASSERT identity.campaign_control(gen_random_uuid(),'list',NULL,NULL,NULL,NULL,0) IS NULL;
@@ -46,10 +47,37 @@ BEGIN
  -- Isolated business-rule fixtures only. No provider requests or responses.
  UPDATE identity.campaign_policy SET price=15;
  INSERT INTO identity.marketing_templates VALUES(s,'idli_vadai_offer',t+interval '2 days');
- INSERT INTO identity.marketing_consent VALUES(s,c,1,t+interval '2 days',NULL);
+ -- Database contracts only. No provider events or outbound requests.
+ SET LOCAL ROLE bk_identity;
+ ASSERT NOT identity.offer_request(s,c,1,'test',who,nonce);
+ PERFORM set_config('billkart.user_id',customer_id::text,true);
+ ASSERT identity.campaign_totals(s) IS NULL AND identity.campaign_totals(NULL) IS NULL;
+ ASSERT NOT identity.offer_request(gen_random_uuid(),c,1,'test',who,nonce);
+ ASSERT NOT identity.offer_request(s,c,2,'test',who,nonce);
+ ASSERT identity.offer_request(s,c,1,'test',who,nonce);
+ RESET ROLE;
+ UPDATE identity.offer_challenges SET issued=now()-interval '11 minutes' WHERE customer=c;
+ ASSERT NOT identity.offer_confirm(s,'test',who,nonce,clock_timestamp());
+ SET LOCAL ROLE bk_identity;
+ PERFORM identity.purge_offers();
+ ASSERT identity.offer_request(s,c,1,'test',who,nonce);
+ ASSERT NOT has_function_privilege(current_user,'identity.offer_confirm(uuid,text,bytea,bytea,timestamptz)','EXECUTE');
+ RESET ROLE;
+ ASSERT NOT EXISTS(SELECT FROM identity.marketable(s,now()));
+ SET LOCAL ROLE bk_messaging;
+ ASSERT NOT identity.offer_confirm(s,'test',nonce,nonce,clock_timestamp());
+ ASSERT NOT identity.offer_confirm(s,'other',who,nonce,clock_timestamp());
+ ASSERT NOT identity.offer_confirm(s,'test',who,nonce,now()-interval '12 minutes');
+ ASSERT identity.offer_confirm(s,'test',who,nonce,clock_timestamp());
+ ASSERT NOT identity.offer_confirm(s,'test',who,nonce,clock_timestamp());
+ RESET ROLE;
+ ASSERT identity.my_privacy_page(0)->'profiles'->0->>'verifiedUntil' IS NOT NULL;
+ ASSERT identity.offer_request(s,c,1,'test',who,nonce);
+ PERFORM set_config('billkart.user_id',owner_id::text,true);
  SET LOCAL ROLE bk_identity;
  r:=identity.campaign_control(s,'reserve',a,NULL,NULL,NULL,0);
  ASSERT r->>'available'='5';
+ ASSERT identity.campaign_totals(s) @> '{"reserved":1,"stopped":1}'::jsonb;
  ASSERT identity.subscription(s,'list',NULL) @> '{"credits":5,"reserved":15}'::jsonb;
  ASSERT identity.campaign_control(s,'reserve',b,NULL,NULL,NULL,0)->>'conflict'='true';
  RESET ROLE;
@@ -60,8 +88,18 @@ BEGIN
  ASSERT identity.subscription(s,'list',NULL) @> '{"credits":20,"reserved":0}'::jsonb;
  ASSERT identity.campaign_control(s,'list',NULL,NULL,NULL,NULL,0)->>'available'='20';
  UPDATE identity.customers SET offers=true,revision=3 WHERE id=c;
- INSERT INTO identity.marketing_consent VALUES(s,c,3,t+interval '2 days',NULL);
+ ASSERT NOT EXISTS(SELECT FROM identity.offer_challenges WHERE customer=c);
+ PERFORM set_config('billkart.user_id',customer_id::text,true);
+ ASSERT identity.offer_request(s,c,3,'test',who,nonce);
+ ASSERT identity.offer_confirm(s,'test',who,nonce,clock_timestamp());
+ ASSERT identity.offer_request(s,c,3,'test',who,nonce);
+ PERFORM set_config('billkart.user_id',owner_id::text,true);
  ASSERT identity.campaign_control(s,'reserve',b,NULL,NULL,NULL,0)->>'available'='5';
+ INSERT INTO identity.wa_stops VALUES('test',who,clock_timestamp());
+ ASSERT NOT EXISTS(SELECT FROM identity.marketable(s,now()));
+ ASSERT NOT identity.offer_confirm(s,'test',who,nonce,clock_timestamp());
+ ASSERT NOT EXISTS(SELECT FROM identity.campaign_audience WHERE shop=s);
+ ASSERT identity.subscription(s,'list',NULL)->>'credits'='20';
  UPDATE identity.subscriptions SET cancelling=true WHERE shop=s;
  ASSERT identity.subscription(s,'list',NULL) @> '{"credits":0,"reserved":0}'::jsonb;
  ASSERT identity.campaign_control(s,'list',NULL,NULL,NULL,NULL,0)->>'available'='0';
