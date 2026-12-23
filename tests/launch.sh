@@ -10,4 +10,8 @@ for gate in "${gates[@]}"; do
   if env "$key=0000000000000000000000000000000000000000" bash infra/launch-check.sh 2>/dev/null; then exit 1; fi
 done
 if GITHUB_SHA='' bash infra/launch-check.sh; then exit 1; fi
-echo "Production approval checks passed"
+# These must stop before any GitHub or cloud calls.
+if GITHUB_REF=refs/heads/feature bash infra/revision-check.sh; then exit 1; fi
+if GITHUB_REF=refs/heads/main GITHUB_SHA=bad bash infra/revision-check.sh; then exit 1; fi
+if GITHUB_REF=refs/heads/main GITHUB_SHA=0000000000000000000000000000000000000000 bash infra/revision-check.sh; then exit 1; fi
+echo "Production approval and revision checks passed"

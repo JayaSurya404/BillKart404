@@ -17,6 +17,7 @@ jobs:
       - run: terraform -chdir=infra/aws init -backend=false -input=false -lockfile=readonly
       - run: terraform -chdir=infra/aws validate
       - run: bash -n infra/release.sh
+      - run: bash -n infra/revision-check.sh
       - run: bash tests/launch.sh
   android:
     runs-on: ubuntu-latest

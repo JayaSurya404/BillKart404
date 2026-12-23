@@ -262,15 +262,14 @@ async def ready(response: Response):
     db, gateway, cache = await asyncio.gather(
         asyncio.wait_for(
             app.state.identity.fetchval(
-                "SELECT to_regprocedure('identity.placement(uuid,uuid,text,uuid)') IS NOT NULL "
-                "AND identity.launch_ready($1)",
+                "SELECT current_user='bk_identity' AND identity.release_ready($1)",
                 app.state.settings.environment != "local",
             ),
             timeout=3,
         ),
         asyncio.wait_for(
             app.state.gateway.fetchval(
-                """SELECT has_function_privilege(
+                """SELECT current_user='bk_gateway' AND has_function_privilege(
                      'identity.claim_upi_v2(uuid)', 'EXECUTE')
                    AND has_function_privilege(
                      'identity.finish_upi_v2(uuid,uuid,text,text,bigint,text,uuid)', 'EXECUTE')"""

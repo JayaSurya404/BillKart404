@@ -132,6 +132,10 @@ def restore():
             )
             == b"t"
         )
+        assert (
+            sql(target, "SET ROLE bk_identity; SELECT identity.release_ready(false)")
+            == b"t"
+        )
         assert sql(target, ledger) == baseline
         sql(
             target,
