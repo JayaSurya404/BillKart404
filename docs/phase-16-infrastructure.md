@@ -35,7 +35,7 @@ Local checks exercised a non-root, read-only image with an ephemeral TLS certifi
 
 ## Release checks
 
-The release workflow requires successful push CI on main for the exact SHA. Both workflows pin Node 24 actions by commit. When updating, verify the release tag, action manifest and supported inputs, then run both workflow checks again. GitHub runner compatibility still needs the branch CI run.
+The release workflow requires successful push CI on main for the exact SHA. Both workflows pin Node 24 actions by commit. When updating, verify the release tag, action manifest and supported inputs, then run both workflow checks again. The branch CI run passed. Protected cloud rollout still needs staging verification.
 
 Before registering a candidate, after switching and after a rollback, check ECS stability and the expected revision. Then run the same probe against the environment's HTTPS API origin and the web origin from its task definition. It requires a valid certificate, live status, uncached readiness with PostgreSQL and Redis healthy, and a WSS upgrade followed by a policy close (1008) for a fresh unknown ticket. A timeout, redirect, unexpected data or other close fails the check. Investigate a failed baseline before retrying. The probe does not verify a signed-in user's queue or all individual replicas.
 

@@ -11,9 +11,9 @@ Local engineering evidence only. Staging qualification remains open. No producti
 | Payment provider to ledger. Duplicate capture or refund | Keep external tenders separate from server-verified capture. Check journal amounts in tests/payment_coverage.sql and cash and refund invariants in API tests. | Compare provider exports, settlements and outstanding refunds before cutover. Local checks cannot establish provider balances. |
 | PostgreSQL to worker and Redis. Missing notification | Recover from durable events, refresh from the board and check delivery after a failed publish. | Measure backlog age after prolonged outages. Recheck consent before messaging. |
 | Customer input to responses and retained data | Validation returns a generic private, no-store 422. A regression checks for reflected input. Retention SQL hides expired profiles, purges stale visits and checks grievance unlinking and opt-out preservation. | Review log access, deletion after restore, vendor retention, notice and grievance process with an independent reviewer. |
-| Build to deployment. Dependency or secret exposure | Frozen installs, pnpm audit, pip-audit of frozen requirements and Gitleaks history scan. No known findings in these scans after targeting glob and tar in Capacitor CLI tooling. Android sync and builds checked after major overrides. | Review overrides on CLI upgrades. Restrict release credentials and rotate any exposed key. Scans cannot certify absence of defects. |
+| Build to deployment. Dependency or secret exposure | Frozen installs, pnpm audit, pip-audit of frozen requirements and Gitleaks history scan. The latest local review found one Pillow advisory. See the local recheck below. Android sync and builds checked after major overrides. | Review overrides on CLI upgrades. Restrict release credentials and rotate any exposed key. Scans cannot certify absence of defects. |
 
-Chrome checked eight signed-out routes at 320, 390, 920 and 1440 pixels with axe at 390 and 1440. Repeat on a physical Android device with TalkBack, Tamil text, sign-in, offline recovery and QR checkout before sign-off. No device was connected.
+Chrome checked layout at 320, 390, 920 and 1440 pixels with axe at 390 and 1440. See the physical Android recheck below.
 
 ## Reproduce on isolated local infrastructure
 
@@ -39,7 +39,7 @@ Start-Sleep -Seconds 65
 node tests/load.mjs 1250
 ```
 
-Each virtual user waits its turn and reads a disposable shop menu once through loopback. Every response matched the shop and 2,250 paise price. The local threshold was p95 below 1,500 ms with zero failed checks or requests.
+The original single-shop benchmark used staggered, one-time loopback menu reads. Every response matched the shop and 2,250 paise price. The local threshold was p95 below 1,500 ms with zero failed checks or requests.
 
 | Requests | Spacing (ms) | Reads/s | HTTP p95 (ms) | HTTP p99 (ms) |
 | ---: | ---: | ---: | ---: | ---: |
@@ -48,6 +48,49 @@ Each virtual user waits its turn and reads a disposable shop menu once through l
 | 1,250 | 80 | 12.50 | 38.02 | 44.27 |
 
 The largest sample deliberately reduced throughput to respect per-IP limits. These runs establish neither simultaneous checkout capacity nor a production SLA. Obtain owner approval for the staging target and budget. Agree on traffic mix and thresholds, then measure 1,000 active users and higher stages with reads, checkout, concurrent shops and worker recovery. Stop on any isolation, duplicate payment or data integrity failure. Record latency, errors, resource saturation, queue lag and ledger differences.
+
+## Local recheck
+
+Run the commands above on the isolated stack. Use the [safe restart commands](phase-16-infrastructure.md#local-restart) to keep external messaging off. On the test laptop, prepend the k6 directory to PATH in PowerShell before running the load commands.
+
+~~~powershell
+$env:Path = "$env:USERPROFILE/.billkart/tools/k6-v1.4.2-windows-amd64;$env:Path"
+~~~
+
+The runner now creates two disposable shops with coffee priced at 2,250 and 3,750 paise. It schedules pairs of reads at 80 ms intervals for the first two stages and 160 ms for the largest stage. Each shop must receive half the requests. Check the shop name, price, total checks, latency and errors. Stop on a mismatch. Use the SQL tests in CI for payment coverage, operations and retention.
+
+| Total reads | Per shop | HTTP p95 (ms) | HTTP p99 (ms) | Failed reads |
+| ---: | ---: | ---: | ---: | ---: |
+| 50 | 25 | 64.93 | 132.09 | 0 |
+| 1,000 | 500 | 42.71 | 73.67 | 0 |
+| 1,250 | 625 | 42.61 | 58.54 | 0 |
+
+The queue test granted a kitchen role through an invitation and then revoked it. The open socket and a reconnect with a ticket issued before revocation both closed with code 1008. The test allows 20 seconds for the regular authorization check. Worker recovery, 16 unique tokens, refund contention and both external tenders passed locally. Provider statement reconciliation remains open.
+
+The extended recovery drill restored two shops with the same cashier revoked from one before backup. Under the restricted database role only the remaining shop was visible. Cleanup removed an expired customer profile and retained the opt-out. Retrying the sale preserved one journal entry. The full local run took 0.69 seconds to dump and 3.92 seconds to restore and check. Before enabling any restored writer, reconcile all revocations, deletions and consent changes since the snapshot. Keep sending disabled until verified.
+
+The JavaScript audit reported zero findings. The Python audit flagged Pillow 13.0.0. [Pillow advisory GHSA-rr9w-vmjp-9cg9](https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9) identifies 13.1.0 as patched. The package registry still listed 13.0.0 as latest during this run. BillKart does not call ImageMath. Tests reject TIFF even when labelled PNG. Keep the finding open, refresh the lockfile when the patched release is available and rerun photo and dependency checks.
+
+## Physical Android recheck
+
+On the Android 36 phone, the installed debug APK matched the local APK by SHA-256. The owner confirmed TalkBack spoke both launcher actions, Merchant dashboard and Account & sign-in. TalkBack and touch exploration were returned to their original off state. Speech was verified for those two controls only.
+
+The launcher opened the installed standalone PWA with the existing merchant session. At 411 CSS pixels, the loaded dashboard, Tamil home, Tamil login and signup, disposable guest menu, reviewed cart and unpaid status had no horizontal overflow or automated axe violations under the selected WCAG A and AA rules. This did not repeat OAuth, camera scanning or Tamil speech verification.
+
+To repeat on the local stack, use the [startup commands](phase-16-infrastructure.md#local-restart) and the following PowerShell commands with only the test phone connected. Verify that both reverse ports are free first.
+
+~~~powershell
+adb devices
+adb reverse --list
+adb reverse --no-rebind tcp:3000 tcp:3000
+adb reverse --no-rebind tcp:8000 tcp:8000
+adb shell am start -W -n in.billkart.merchant.dev/.MainActivity
+~~~
+
+1. Check both launcher controls with TalkBack and restore the prior accessibility settings. Open the dashboard and confirm the signed-in workspace loads. Check Tamil text at /ta, /login?lang=ta and /signup?lang=ta.
+2. Use a disposable menu URL and a cart with variants and modifiers. Removing the USB web route triggered the dashboard fallback but twice failed to reproduce a guest outage. For a reliable guest drill stop only the local web server in its terminal. Reload and tap Try again while offline. The fallback must remain available. Only the two icons and offline document were present in the shell cache.
+3. Restart the web server, restore any removed route, and tap Try again. The original menu and cart returned. Using the fixture from tests/cash.mjs on the phone, the cart showed ₹348.50 before discounts and fees. Server verification returned ₹333.50. Explicit submission, reload and a status check yielded one unpaid order with no payment or token. No real funds or merchant records were used.
+4. Remove the disposable shop and its test cart keys. Remove only the routes created for this session with `adb reverse --remove tcp:8000` and `adb reverse --remove tcp:3000`. The temporary Chrome debugging forward and both USB routes were removed after this run.
 
 ## Recovery drill and incident procedure
 

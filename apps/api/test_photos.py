@@ -30,6 +30,8 @@ def test_photo_normalized(fmt):
         (b"<svg/>", "image/svg+xml", 415),
         (b"bad data", "image/png", 422),
         (sample(), "image/jpeg", 422),
+        (sample("TIFF"), "image/tiff", 415),
+        (sample("TIFF"), "image/png", 422),
         (bytes(MAX_BYTES + 1), "image/png", 413),
     ],
 )

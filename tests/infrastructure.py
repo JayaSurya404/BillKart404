@@ -78,11 +78,20 @@ def restore():
             """
         DO $$
         DECLARE s uuid:=gen_random_uuid(); u uuid:=gen_random_uuid(); ref text;
+          other_shop uuid:=gen_random_uuid(); owner_id uuid:=gen_random_uuid(); grant_id uuid;
         BEGIN
           INSERT INTO identity.pilot_policy(mode) VALUES('local');
           INSERT INTO identity.shops VALUES(s,'restore drill');
           INSERT INTO identity.settings(shop_id,sealed,token_reset) VALUES(s,'test','00:00');
-          INSERT INTO identity.memberships VALUES(s,u,'cashier');
+          INSERT INTO identity.shops VALUES(other_shop,'second tenant');
+          INSERT INTO identity.memberships VALUES(s,u,'cashier'),(other_shop,owner_id,'owner');
+          INSERT INTO identity.memberships(shop_id,user_id,role) VALUES(other_shop,u,'cashier')
+            RETURNING access_id INTO grant_id;
+          PERFORM set_config('billkart.user_id',owner_id::text,true);
+          ASSERT identity.staff_remove(other_shop,grant_id,false);
+          INSERT INTO identity.privacy_log(shop_id,subject,kind) VALUES(other_shop,u,'opt_out');
+          INSERT INTO identity.customers(shop_id,subject,until_at)
+            VALUES(other_shop,u,now()-interval '1 day');
           INSERT INTO identity.cash_orders(shop_id,link,attempt,request,items,total,source,created_by)
           VALUES(s,gen_random_uuid(),gen_random_uuid(),'[]','[]',12500,'staff',u)
           RETURNING reference INTO ref;
@@ -111,7 +120,7 @@ def restore():
             target,
             input=backup,
         )
-        assert sql(target, "SELECT name FROM identity.shops") == b"restore drill"
+        assert sql(target, "SELECT count(*) FROM identity.shops") == b"2"
         assert (
             sql(target, "SET ROLE bk_identity; SELECT count(*) FROM identity.shops")
             == b"0"
@@ -131,15 +140,26 @@ def restore():
         DECLARE sale identity.cash_orders;
         BEGIN
           SELECT * INTO STRICT sale FROM identity.cash_orders;
+          ASSERT EXISTS(SELECT FROM identity.staff_cutoffs c JOIN identity.privacy_log p
+            ON p.shop_id=c.shop_id AND p.subject=c.user_id
+            WHERE c.user_id=sale.received_by AND c.shop_id<>sale.shop_id AND p.kind='opt_out');
+          ASSERT (SELECT count(*) FROM identity.customers)=1;
+          PERFORM identity.purge_crm();
+          ASSERT NOT EXISTS(SELECT FROM identity.customers);
+          ASSERT (SELECT count(*) FROM identity.privacy_log WHERE kind='opt_out')=1;
           PERFORM set_config('billkart.user_id',sale.received_by::text,true);
+          SET LOCAL ROLE bk_identity;
+          ASSERT (SELECT count(*) FROM identity.shops)=1;
+          ASSERT (SELECT name FROM identity.shops)='restore drill';
           ASSERT identity.cash_counter(sale.shop_id,sale.reference,15000)->>'token'='1';
+          RESET ROLE;
           ASSERT (SELECT count(*) FROM identity.journal)=1;
         END $$;
         """,
         )
         assert sql(target, ledger) == baseline
         print(
-            f"Dump {start - snapshot:.2f}s, restore including checks {time.monotonic() - start:.2f}s. Sale, change, token, journal, retry and role checks passed."
+            f"Dump {start - snapshot:.2f}s, restore including checks {time.monotonic() - start:.2f}s. Sale, change, token, journal, retry, revoked access, retention and opt-out checks passed."
         )
     finally:
         for db in reversed(owned):

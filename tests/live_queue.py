@@ -1,6 +1,7 @@
 """Local integration smoke test. From the repo root run uv run --frozen python tests/live_queue.py."""
 
 import asyncio
+import secrets
 import socket
 import subprocess
 import sys
@@ -13,6 +14,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from redis.asyncio import Redis
 from websockets.asyncio.client import connect
+from websockets.exceptions import ConnectionClosed
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "apps" / "api"))
 from finance import Refund
@@ -166,6 +168,14 @@ async def run():
                     continue
                 raise AssertionError("Expected a rolled back external receipt")
             print("Both staff-recorded tenders and retries passed")
+
+            async def require_denial(ws):
+                try:
+                    await asyncio.wait_for(ws.recv(), 20)
+                except ConnectionClosed as closed:
+                    assert closed.rcvd and closed.rcvd.code == 1008
+                else:
+                    raise AssertionError("Revoked kitchen session received a frame")
 
             async def attach(ws):
                 ticket = await issue(cache, f"{shop.id}:{actor}")
@@ -374,6 +384,40 @@ async def run():
             print(
                 "16 unique sequential tokens, retries, Redis delivery and queue transitions passed"
             )
+            # Join through the normal grant path and hold a second unused ticket.
+            staff, digest = uuid4(), secrets.token_bytes(32)
+            async with pool.acquire() as db, db.transaction():
+                await owner(db)
+                assert await db.fetchval(
+                    "SELECT identity.staff_invite($1,'kitchen',$2,'test')",
+                    shop.id,
+                    digest,
+                )
+                await db.execute(
+                    "SELECT set_config('billkart.user_id',$1,true)", str(staff)
+                )
+                assert await db.fetchval("SELECT identity.join_shop($1)", digest)
+                grant = await db.fetchval(
+                    "SELECT access_id FROM identity.memberships WHERE shop_id=$1",
+                    shop.id,
+                )
+                assert grant
+            claim = f"{shop.id}:{staff}"
+            async with connect(url, origin=origin) as active:
+                await active.send((await issue(cache, claim))["ticket"])
+                assert await asyncio.wait_for(active.recv(), 5) == "refresh"
+                unused = await issue(cache, claim)
+                async with pool.acquire() as db, db.transaction():
+                    await owner(db)
+                    assert await db.fetchval(
+                        "SELECT identity.staff_remove($1,$2,false)", shop.id, grant
+                    )
+                async with connect(url, origin=origin) as reconnect:
+                    await reconnect.send(unused["ticket"])
+                    await asyncio.gather(
+                        require_denial(active), require_denial(reconnect)
+                    )
+            print("Revoked kitchen socket and pre-issued reconnect ticket denied")
         finally:
             # The application role cannot delete orders. Clean only this run's random fixture.
             tables = [
@@ -385,6 +429,7 @@ async def run():
                 "products",
                 "categories",
                 "settings",
+                "staff_cutoffs",
                 "memberships",
                 "events",
             ]
