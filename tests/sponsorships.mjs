@@ -32,6 +32,10 @@ function fixture(sql) {
     },
   ).trim();
 }
+const origin =
+  process.env.BILLKART_SPONSOR_TEST === "1"
+    ? "http://127.0.0.1:3015"
+    : "http://127.0.0.1:3000";
 const browser = await chromium.launch({ channel: "chrome" });
 let created = false;
 const campaign = randomUUID();
@@ -49,7 +53,7 @@ INSERT INTO identity.sponsor_agreements VALUES('${shop}',1,'625001','Ad-${shop}'
 INSERT INTO identity.sponsors(id,creator,reviewer,sponsor,headline,details,category,pin,starts,ends,state)
 VALUES('${campaign}',gen_random_uuid(),gen_random_uuid(),'Test kitchen','Breakfast','Test details','Ad-${shop}','625001',now()-interval '1 hour',now()+interval '1 hour','approved')`);
   created = true;
-  const url = "http://127.0.0.1:3000/s/" + code;
+  const url = origin + "/s/" + code;
   const page = await browser.newPage({ viewport: { width: 390, height: 840 } });
   page.setDefaultTimeout(10000);
   const offer = page.waitForResponse((r) => r.url().endsWith("/sponsored"));
@@ -63,6 +67,28 @@ VALUES('${campaign}',gen_random_uuid(),gen_random_uuid(),'Test kitchen','Breakfa
       `SELECT impressions||':'||clicks FROM identity.sponsor_totals WHERE campaign='${campaign}'`,
     ),
     "1:1",
+  );
+  const cookie = (await page.context().cookies(origin + "/sponsored")).find(
+    (c) => c.name === "bk_sponsor",
+  );
+  assert.ok(
+    cookie?.httpOnly &&
+      cookie.path === "/sponsored" &&
+      cookie.sameSite === "Strict",
+  );
+  assert.ok(Math.abs(((cookie.expires + 19800 + 43200) % 86400) - 43200) < 5);
+  const rotated = randomUUID();
+  fixture(
+    `UPDATE identity.public_menus SET code='${rotated}' WHERE shop_id='${shop}'`,
+  );
+  const repeat = await page.request.post(origin + "/sponsored", {
+    headers: { Origin: origin },
+    data: { action: "offer", code: rotated },
+  });
+  assert.equal(repeat.status(), 200);
+  assert.equal(await repeat.json(), null);
+  fixture(
+    `UPDATE identity.public_menus SET code='${code}' WHERE shop_id='${shop}'`,
   );
   await page.getByRole("button", { name: "Add Coffee" }).click();
   assert.equal(await page.locator(".localSponsor").count(), 0);
@@ -91,11 +117,11 @@ VALUES('${campaign}',gen_random_uuid(),gen_random_uuid(),'Test kitchen','Breakfa
   await second
     .locator(".localSponsor")
     .waitFor({ state: "detached", timeout: 22000 });
-  await second.goto("http://127.0.0.1:3000/sponsorships");
+  await second.goto(origin + "/sponsorships");
   await second.getByRole("alert").filter({ hasText: "Sign in as" }).waitFor();
   assert.equal(await second.locator("form").count(), 0);
   console.log(
-    "Sponsored label, impression and click, cart exclusion, quote, stop and admin denial passed",
+    "Sponsored label, impression and click, QR rotation cap, cart exclusion, quote, stop and admin denial passed",
   );
 } finally {
   if (created)

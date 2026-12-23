@@ -93,12 +93,15 @@ async def placement(body: Event, request: Request, response: Response):
     state = request.app.state
     if not state.settings.local_sponsors:
         return None
-    key = uuid5(body.code, str(body.visitor))
     try:
         async with asyncio.timeout(1.5):
-            await limit(state.cache, "sponsor:" + str(key), 30)
             await limit(state.cache, "sponsor-menu:" + str(body.code), 1200)
             async with state.sponsor_pool.acquire(timeout=0.25) as db:
+                shop = await db.fetchval("SELECT identity.sponsor_scope($1)", body.code)
+                if not shop:
+                    return None
+                key = uuid5(shop, str(body.visitor))
+                await limit(state.cache, "sponsor:" + str(key), 30)
                 raw = await db.fetchval(
                     "SELECT identity.placement($1,$2,$3,$4)",
                     body.code,

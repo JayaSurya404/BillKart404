@@ -20,6 +20,8 @@ BEGIN
  ASSERT identity.manage_sponsors('create',k,creative,0) IS NULL;
  PERFORM set_config('billkart.aal','aal2',true);
  ASSERT identity.manage_sponsors('create',k,creative,0)#>>'{rows,0,state}'='pending';
+ ASSERT identity.manage_sponsors('create',k,creative,0)#>>'{rows,0,stage}'='pending';
+ ASSERT identity.manage_sponsors('create',k,creative||'{"headline":"Changed"}'::jsonb,0)->>'conflict'='true';
  ASSERT identity.manage_sponsors('approve',k,NULL,0)->>'conflict'='true';
  PERFORM identity.manage_sponsors('create',f,creative||jsonb_build_object('starts',now()+interval '15 minutes'),0);
  PERFORM set_config('billkart.user_id',b::text,true);
@@ -29,7 +31,11 @@ BEGIN
  INSERT INTO identity.sponsor_agreements VALUES(s,1,'625001','Tiffin',now()+interval '1 day');
  SET LOCAL ROLE bk_identity;
  ASSERT identity.placement(link,v,'offer',NULL) IS NULL;
- PERFORM identity.manage_sponsors('approve',k,NULL,0);
+ ASSERT identity.sponsor_scope(link)=s;
+ ASSERT identity.sponsor_scope(gen_random_uuid()) IS NULL;
+ r:=identity.manage_sponsors('approve',k,NULL,0);
+ ASSERT r->'rows' @> jsonb_build_array(jsonb_build_object('id',k,'stage','in_window','matches',1));
+ ASSERT r->'rows' @> jsonb_build_array(jsonb_build_object('id',f,'stage','scheduled','matches',1));
  ASSERT identity.placement(gen_random_uuid(),v,'offer',NULL) IS NULL;
  ASSERT identity.placement(link,v,'offer',NULL)->>'id'=k::text;
  ASSERT identity.placement(link,v,'click',k) IS NULL;
@@ -40,6 +46,15 @@ BEGIN
  PERFORM identity.placement(link,v,'click',k);
  RESET ROLE;
  ASSERT EXISTS(SELECT FROM identity.sponsor_totals WHERE campaign=k AND shop=s AND impressions=1 AND clicks=1);
+ INSERT INTO identity.sponsor_totals VALUES(k,s,(now() AT TIME ZONE 'Asia/Kolkata')::date-7,2,0);
+ SELECT x INTO r FROM jsonb_array_elements(identity.manage_sponsors('list',NULL,NULL,0)->'rows') x WHERE x->>'id'=k::text;
+ ASSERT r->>'impressions'='3' AND r->>'clicks'='1';
+ ASSERT jsonb_array_length(r->'recent')=1 AND r#>>'{recent,0,views}'='1' AND r#>>'{recent,0,hits}'='1';
+ UPDATE identity.shop_review SET state='suspended' WHERE shop=s;
+ IF NOT FOUND THEN INSERT INTO identity.shop_review(shop,state) VALUES(s,'suspended'); END IF;
+ ASSERT identity.placement(link,v,'check',k) IS NULL;
+ ASSERT identity.manage_sponsors('list',NULL,NULL,0)->'rows' @> jsonb_build_array(jsonb_build_object('id',k,'matches',0));
+ UPDATE identity.shop_review SET state='approved' WHERE shop=s;
  UPDATE identity.sponsor_agreements SET pin='600001' WHERE shop=s;
  ASSERT identity.placement(link,v,'check',k) IS NULL;
  UPDATE identity.sponsor_agreements SET pin='625001',category='Bakery' WHERE shop=s;
@@ -53,5 +68,13 @@ BEGIN
  ASSERT identity.placement(link,v,'click',k) IS NULL;
  ASSERT identity.placement(link,gen_random_uuid(),'offer',NULL) IS NULL;
  ASSERT EXISTS(SELECT FROM identity.plan_audit WHERE actor=b AND action='sponsor.approve:'||k::text);
+ ASSERT identity.manage_sponsors('list',NULL,NULL,0)->'rows' @> jsonb_build_array(jsonb_build_object('id',k,'stage','stopped'));
+ INSERT INTO identity.sponsors(id,creator,sponsor,headline,details,category,pin,starts,ends)
+ SELECT gen_random_uuid(),a,'Regression','Breakfast','Test','Tiffin','625001',now()-interval '2 days',now()-interval '1 day'
+ FROM generate_series(1,18);
+ ASSERT identity.manage_sponsors('list',NULL,NULL,0)->>'more'='false';
+ PERFORM identity.manage_sponsors('create',gen_random_uuid(),creative,0);
+ ASSERT identity.manage_sponsors('list',NULL,NULL,0)->>'more'='true';
+ ASSERT jsonb_array_length(identity.manage_sponsors('list',NULL,NULL,20)->'rows')=1;
 END $$;
 ROLLBACK;

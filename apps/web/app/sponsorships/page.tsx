@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 import { Workspace } from "../workspace";
 import "../customers/customers.css";
@@ -14,11 +14,23 @@ type Row = {
   starts: string;
   ends: string;
   state: string;
+  stage:
+    "pending" | "scheduled" | "in_window" | "expired" | "rejected" | "stopped";
+  matches: number;
+  recent: { day: string; views: number; hits: number }[];
   reviewable: boolean;
   impressions: number;
   clicks: number;
 };
-type Report = { enabled: boolean; rows: Row[] };
+const stages = {
+  pending: "Awaiting review",
+  scheduled: "Scheduled",
+  in_window: "Within schedule",
+  expired: "Expired",
+  rejected: "Rejected",
+  stopped: "Stopped",
+};
+type Report = { more: boolean; enabled: boolean; rows: Row[] };
 const format = (s: string) =>
   new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 async function call(body: object): Promise<Report> {
@@ -43,7 +55,8 @@ async function call(body: object): Promise<Report> {
 export default function Sponsorships() {
   const [data, set] = useState<Report>(),
     [error, warn] = useState(""),
-    [busy, wait] = useState(false),
+    [busy, wait] = useState(true),
+    submission = useRef<{ id: string; payload: string } | null>(null),
     [offset, page] = useState(0);
   useEffect(() => {
     let active = true;
@@ -53,6 +66,9 @@ export default function Sponsorships() {
       })
       .catch((e) => {
         if (active) warn(e.message);
+      })
+      .finally(() => {
+        if (active) wait(false);
       });
     return () => {
       active = false;
@@ -76,8 +92,15 @@ export default function Sponsorships() {
       return;
     wait(true);
     warn("");
+    if (action === "create") {
+      const payload = JSON.stringify(creative);
+      if (submission.current?.payload !== payload)
+        submission.current = { payload, id: crypto.randomUUID() };
+      id = submission.current.id;
+    }
     try {
       set(await call({ action, id, creative, offset: next }));
+      if (action === "create") submission.current = null;
       page(next);
       return true;
     } catch (e) {
@@ -119,7 +142,7 @@ export default function Sponsorships() {
                     if (
                       await run(
                         "create",
-                        crypto.randomUUID(),
+                        undefined,
                         {
                           sponsor: field("sponsor"),
                           headline: field("headline"),
@@ -178,7 +201,7 @@ export default function Sponsorships() {
                   <article className="crRow" key={x.id}>
                     <div>
                       <small>
-                        {x.state.toUpperCase()} · {x.pin} · {x.category}
+                        {stages[x.stage]} · {x.pin} · {x.category}
                       </small>
                       <h3>
                         {x.sponsor} · {x.headline}
@@ -190,6 +213,38 @@ export default function Sponsorships() {
                       <p>
                         {x.impressions} impressions · {x.clicks} details clicks
                       </p>
+                      {["pending", "scheduled", "in_window"].includes(
+                        x.stage,
+                      ) && (
+                        <p>
+                          {x.matches} matching{" "}
+                          {x.matches === 1 ? "shop" : "shops"} with a public
+                          menu and valid agreement.
+                          {x.stage === "in_window" &&
+                            (!data.enabled
+                              ? " Serving is off."
+                              : x.matches === 0
+                                ? " No eligible placement."
+                                : "")}
+                        </p>
+                      )}
+                      <details>
+                        <summary>Last 7 days · IST</summary>
+                        {x.recent.length ? (
+                          x.recent.map((d) => (
+                            <p key={d.day}>
+                              {d.day} · {d.views} impressions · {d.hits} details
+                              clicks
+                            </p>
+                          ))
+                        ) : (
+                          <p>No impressions recorded in this period.</p>
+                        )}
+                        <small>
+                          Only days with activity are shown. Counts are for
+                          monitoring, not billing.
+                        </small>
+                      </details>
                       <div className="crActions">
                         {x.reviewable && (
                           <>
@@ -201,14 +256,15 @@ export default function Sponsorships() {
                             </button>
                           </>
                         )}
-                        {["pending", "approved"].includes(x.state) && (
-                          <button
-                            className="danger"
-                            onClick={() => run("stop", x.id)}
-                          >
-                            Stop
-                          </button>
-                        )}
+                        {x.stage !== "expired" &&
+                          ["pending", "approved"].includes(x.state) && (
+                            <button
+                              className="danger"
+                              onClick={() => run("stop", x.id)}
+                            >
+                              Stop
+                            </button>
+                          )}
                       </div>
                     </div>
                   </article>
@@ -224,7 +280,7 @@ export default function Sponsorships() {
                   </button>
                   Page {offset / 20 + 1}
                   <button
-                    disabled={data.rows.length < 20}
+                    disabled={!data.more}
                     onClick={() =>
                       run("list", undefined, undefined, offset + 20)
                     }

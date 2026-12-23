@@ -30,7 +30,8 @@ export async function POST(req: NextRequest) {
         httpOnly: true,
         sameSite: "strict",
         secure: req.nextUrl.protocol === "https:",
-        maxAge: 86400,
+        // Expire at the IST day boundary, never midway through tomorrow's cap.
+        maxAge: 86400 - ((Math.floor(Date.now() / 1000) + 19800) % 86400),
         path: "/sponsored",
       });
     return reply;

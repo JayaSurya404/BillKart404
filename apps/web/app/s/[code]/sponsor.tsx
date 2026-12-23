@@ -25,16 +25,24 @@ export function Sponsor({ code, ta }: { code: string; ta: boolean }) {
     const el = slot.current;
     if (!el || !("IntersectionObserver" in window)) return;
     let active = true;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (!entry.isIntersecting || document.hidden) return;
+    let visible = false;
+    function offer() {
+      if (!visible || document.hidden || !active) return;
+      document.removeEventListener("visibilitychange", offer);
       observer.disconnect();
       void send(code, "offer").then((r) => {
         if (active && r?.id) set(r);
       });
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      offer();
     });
+    document.addEventListener("visibilitychange", offer);
     observer.observe(el);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", offer);
       observer.disconnect();
     };
   }, [code]);
