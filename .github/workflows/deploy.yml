@@ -23,15 +23,20 @@ jobs:
     outputs:
       image: ${{ steps.release.outputs.image }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require successful CI for this commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          test "$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --json conclusion --jq '.[0].conclusion')" = success
-      - uses: aws-actions/configure-aws-credentials@v5
+          test "$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --branch main --event push --json conclusion --jq '.[0].conclusion')" = success
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.11"
+          enable-cache: false
+      - run: uv sync --locked --no-dev --no-install-project --python 3.13
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
           aws-region: ap-south-1
@@ -48,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Require launch evidence for this revision
@@ -64,7 +69,12 @@ jobs:
           APPROVED_LEGAL_SHA: ${{ vars.APPROVED_LEGAL_SHA }}
           APPROVED_SUPPORT_SHA: ${{ vars.APPROVED_SUPPORT_SHA }}
         run: bash infra/launch-check.sh
-      - uses: aws-actions/configure-aws-credentials@v5
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.11"
+          enable-cache: false
+      - run: uv sync --locked --no-dev --no-install-project --python 3.13
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ vars.DEPLOY_ROLE_ARN }}
           aws-region: ap-south-1

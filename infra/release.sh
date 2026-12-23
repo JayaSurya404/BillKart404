@@ -36,22 +36,22 @@ current() {
 stable() {
   aws ecs wait services-stable --cluster "$service" --services "$service" &&
     [[ "$(current)" == "$1" ]] &&
-    curl --fail --silent --show-error --max-time 10 --retry 3 "$API_ORIGIN/health/ready" |
-    jq -e '.postgres == true and .redis == true' >/dev/null
+    WEBSOCKETS_MAX_REDIRECTS=1 .venv/bin/python infra/probe.py "$API_ORIGIN" "$web_origin"
 }
 roll() {
   aws ecs update-service --cluster "$service" --service "$service" --task-definition "$1" >/dev/null
 }
 old=$(current)
 [[ "$old" == "arn:aws:ecs:$AWS_REGION:$ACCOUNT:task-definition/$service:"* ]]
-stable "$old"
 # Copy only registration fields. Keep secret references and execution identity unchanged.
-spec=$(aws ecs describe-task-definition --task-definition "$old" --query taskDefinition |
+spec=$(aws ecs describe-task-definition --task-definition "$old" --query taskDefinition --output json |
   jq -ce --arg image "$image" --arg stage "$stage" '
     select((.containerDefinitions|length)==1 and .containerDefinitions[0].name=="api") |
     select(any(.containerDefinitions[0].environment[]; .name=="ENVIRONMENT" and .value==$stage)) |
     del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt) |
     .containerDefinitions[0].image=$image')
+web_origin=$(jq -er '[.containerDefinitions[0].environment[] | select(.name=="WEB_ORIGIN") | .value] | select(length==1) | .[0]' <<<"$spec")
+stable "$old"
 next=$(aws ecs register-task-definition --cli-input-json "$spec" --query taskDefinition.taskDefinitionArn --output text)
 [[ "$(current)" == "$old" ]]
 roll "$next"

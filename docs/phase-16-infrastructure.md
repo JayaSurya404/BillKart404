@@ -33,6 +33,33 @@ Local checks exercised a non-root, read-only image with an ephemeral TLS certifi
 6. Before the first service, provision a restricted, temporary migration runner in the private network with reviewed access to PostgreSQL only. Use TLS verify-full and the trusted RDS certificate bundle. Validate the database migrations listed in scripts/identity.mjs against a disposable RDS instance with the migration role. Use protected psql inputs for runtime_password and gateway_password. The local Compose bootstrap is not a cloud migration runner. Review role creation permissions and exclude development plan data before launch. Do not expose database ports for migrations. Verify tenant denial and remove temporary access.
 7. Seed each repository with a reviewed image digest, set image_digest and review the second plan. Verify the service reaches steady state and that the real HTTPS, WSS and Supabase login paths work. Set NEXT_PUBLIC_WEB_ORIGIN and NEXT_PUBLIC_API_ORIGIN without trailing slashes, NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY separately in each Vercel project. WEB_ORIGIN in ECS must match. Host admin routes on the same browser origin as the web session or implement a separate reviewed login before opening a different admin domain. Never share cookies across unrelated hosts.
 
+## Release checks
+
+The release workflow requires successful push CI on main for the exact SHA. Both workflows pin Node 24 actions by commit. When updating, verify the release tag, action manifest and supported inputs, then run both workflow checks again. GitHub runner compatibility still needs the branch CI run.
+
+Before registering a candidate, after switching and after a rollback, check ECS stability and the expected revision. Then run the same probe against the environment's HTTPS API origin and the web origin from its task definition. It requires a valid certificate, live status, uncached readiness with PostgreSQL and Redis healthy, and a WSS upgrade followed by a policy close (1008) for a fresh unknown ticket. A timeout, redirect, unexpected data or other close fails the check. Investigate a failed baseline before retrying. The probe does not verify a signed-in user's queue or all individual replicas.
+
+Two local Docker runs passed. Each rejected a wrong origin with HTTP 403, blocked the Redis failure with HTTP 503 and passed again after recreating the healthy configuration. The synthetic restore and verification took 3.76 and 3.81 seconds excluding dump time. The earlier intermittent CI handshake timeout did not reproduce locally. Its cause remains unconfirmed. Browser checks covered PWA recovery, platform access and cash checkout. Local queue tests covered reconnects, Redis recovery and 16 unique sequential tokens. Managed recovery and the actual ECS rollback still need staging evidence.
+
+## Local restart
+
+Run Docker Desktop. From `D:\BillKart404\.codex\campaigns` run the following in PowerShell.
+
+```powershell
+docker compose up -d --wait postgres redis
+pnpm build
+```
+
+Start each line in a separate PowerShell terminal in the same directory.
+
+```powershell
+$env:LOCAL_SPONSORS='false';$env:WA_SEND_ENABLED='false';$env:WA_OFFER_VERIFICATION='false';uv run --frozen uvicorn main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --no-access-log
+pnpm --dir apps/web exec next start -H 127.0.0.1 -p 3000
+pnpm --dir apps/admin exec next start -H 127.0.0.1 -p 3001
+```
+
+Open http://127.0.0.1:8000/health/ready and check both values are true. Open http://127.0.0.1:3000/shops and http://127.0.0.1:3001 and check the dashboard or sign-in screen. For the isolated failure drill use the Docker build and infrastructure test commands above. Expect healthy, rejected and healthy in order.
+
 ## Promotion and recovery
 
 Configure protected main-only GitHub environments named staging and production, separate required reviewers, no self-approval and no bypass. Register the GitHub OIDC provider in each account before enabling enable_deploy_role. Set AWS_ACCOUNT_ID, API_ORIGIN and DEPLOY_ROLE_ARN via environment variables in GitHub settings. Role trust is scoped to this repository and environment. Production may read the staging image repository for promotion. Neither deployment identity needs database credentials or Terraform access.

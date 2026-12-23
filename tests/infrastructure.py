@@ -5,6 +5,7 @@ import os
 import shutil
 import ssl
 import subprocess as sp
+import sys
 import tempfile
 import time
 import urllib.error
@@ -13,8 +14,10 @@ from pathlib import Path
 from uuid import uuid4
 
 from dotenv import dotenv_values
-from websockets.exceptions import ConnectionClosed
-from websockets.sync.client import connect
+from websockets.exceptions import InvalidStatus
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "infra"))
+from probe import verify
 
 
 def run(*args, **kwargs):
@@ -251,25 +254,25 @@ def container(tmp):
                     time.sleep(0.5)
             else:
                 raise AssertionError("Container did not respond")
-            if not bad:
-                with connect(
-                    "wss://" + host + "/v1/live",
-                    ssl=context,
-                    origin="http://127.0.0.1:3000",
-                    proxy=None,
-                    open_timeout=25,
-                ) as socket:
-                    socket.send("invalid")
-                    try:
-                        socket.recv(timeout=5)
-                    except ConnectionClosed as error:
-                        assert error.rcvd and error.rcvd.code == 1008
-                    else:
-                        raise AssertionError("Invalid ticket accepted")
+            if bad:
+                try:
+                    verify(host, "http://127.0.0.1:3000", context)
+                except RuntimeError as error:
+                    assert str(error) == "ready returned HTTP 503"
+                else:
+                    raise AssertionError("Probe accepted broken Redis")
+            else:
+                verify(host, "http://127.0.0.1:3000", context)
+                try:
+                    verify(host, "https://wrong.invalid", context)
+                except InvalidStatus as error:
+                    assert error.response.status_code == 403
+                else:
+                    raise AssertionError("Unexpected origin accepted")
             print(
                 "Unhealthy candidate rejected"
                 if bad
-                else "HTTPS ready and WSS denied invalid ticket"
+                else "HTTPS ready and WSS denied unknown ticket and wrong origin"
             )
         finally:
             run("docker", "rm", "-f", cid)

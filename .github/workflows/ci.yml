@@ -7,10 +7,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.14.3
       - run: terraform -chdir=infra/aws fmt -check
@@ -22,12 +22,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
       - run: npm install --global pnpm@11.9.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir apps/mobile sync
@@ -38,15 +39,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: astral-sh/setup-uv@v6
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.10.11"
+          enable-cache: false
       - run: npm install --global pnpm@11.9.0
       - run: docker run --rm -v "$PWD:/src:ro" zricethezav/gitleaks:v8.28.0 dir /src --redact
       - run: pnpm install --frozen-lockfile
@@ -63,6 +66,6 @@ jobs:
       - run: docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart < tests/launch.sql
       - run: pnpm verify
       - run: docker build -f infra/api.Dockerfile -t billkart-phase16:local .
-      - run: uv run --frozen python tests/infrastructure.py
+      - run: WEBSOCKETS_MAX_REDIRECTS=1 uv run --frozen python tests/infrastructure.py
       - if: always()
         run: docker compose down
