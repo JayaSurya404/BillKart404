@@ -22,6 +22,10 @@ type Shop = {
   finance: boolean;
   access: string;
   plan: string | null;
+  phase: string | null;
+  delayed: boolean | null;
+  cancelling: boolean | null;
+  grace_until: string | null;
   until_at: string | null;
   book_flags: number;
   gateway_flags: number;
@@ -43,6 +47,10 @@ type Report = {
 const labels: Record<string, string> = {
   shops: "All shops",
   approved: "Approved",
+  unreviewed: "Awaiting review",
+  trials: "Current trials",
+  grace: "In grace period",
+  subscriptions: "Subscriptions needing review",
   suspended: "Suspended",
   active: "Active subscriptions",
   support: "Support open",
@@ -51,24 +59,12 @@ const labels: Record<string, string> = {
 const time = (value: string) =>
   new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) +
   " IST";
-async function load(
-  action: string,
-  search: string,
-  offset: number,
-  shop?: Shop,
-  signal?: AbortSignal,
-): Promise<Report> {
+async function post<T>(body: object, signal?: AbortSignal): Promise<T> {
   const r = await fetch("/merchant?action=operations", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      action,
-      search,
-      offset,
-      shop: shop?.id,
-      revision: shop?.revision,
-      readiness_confirmed: action === "pilot_activate",
-    }),
+    body: JSON.stringify(body),
+    redirect: "error",
     cache: "no-store",
     signal,
   });
@@ -84,10 +80,115 @@ async function load(
     );
   return r.json();
 }
+function load(
+  action: string,
+  search: string,
+  offset: number,
+  shop?: Shop,
+  signal?: AbortSignal,
+  queue = "all",
+) {
+  return post<Report>(
+    {
+      action,
+      search,
+      offset,
+      shop: shop?.id,
+      revision: shop?.revision,
+      readiness_confirmed: action === "pilot_activate",
+      queue,
+    },
+    signal,
+  );
+}
+type HistoryPage = {
+  entries: { kind: string; actor: string; recorded: string }[];
+  more: boolean;
+};
+const events: Record<string, string> = {
+  "crm.list": "Viewed customer dashboard",
+  "crm.export": "Exported customer counts",
+  "crm.review": "Reviewed privacy request",
+  "crm.resolve": "Resolved privacy request",
+  "operations.open": "Opened support case",
+  "operations.close": "Closed support case",
+  "operations.approve": "Approved or reinstated shop",
+  "operations.suspend": "Suspended shop",
+  "operations.investigate": "Started finance review",
+  "operations.clear": "Closed finance review",
+  "operations.pilot_activate": "Activated pilot",
+  "operations.pilot_pause": "Paused pilot",
+};
+function Audit({ id }: { id: string }) {
+  const [data, set] = useState<HistoryPage>(),
+    [offset, page] = useState(0),
+    [busy, wait] = useState(false),
+    [error, warn] = useState("");
+  async function read(start: number) {
+    wait(true);
+    warn("");
+    try {
+      set(
+        await post<HistoryPage>({ action: "audit", shop: id, offset: start }),
+      );
+      page(start);
+    } catch (e) {
+      set(undefined);
+      warn(e instanceof Error ? e.message : "History unavailable.");
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <section>
+      <button
+        disabled={busy}
+        aria-expanded={!!data}
+        onClick={() => (data ? set(undefined) : void read(0))}
+      >
+        {busy
+          ? "Loading…"
+          : data
+            ? "Hide audit history"
+            : "View CRM and shop review history"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+      {data && (
+        <>
+          {!data.entries.length && <p>No activity recorded.</p>}
+          {data.entries.map((e, i) => (
+            <p key={i}>
+              {events[e.kind] ?? e.kind} · {time(e.recorded)}
+              <br />
+              <small style={{ overflowWrap: "anywhere" }}>
+                Actor {e.actor}
+              </small>
+            </p>
+          ))}
+          <div className="crActions">
+            <button
+              disabled={!offset || busy}
+              onClick={() => read(offset - 20)}
+            >
+              Newer events
+            </button>
+            <button
+              disabled={!data.more || busy}
+              onClick={() => read(offset + 20)}
+            >
+              Older events
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
 export default function Operations() {
   const [data, set] = useState<Report>(),
     [busy, wait] = useState(true),
     [error, warn] = useState(""),
+    [queue, filter] = useState("all"),
     [search, query] = useState(""),
     [offset, page] = useState(0),
     [updated, stamp] = useState("");
@@ -96,6 +197,7 @@ export default function Operations() {
     shop?: Shop,
     next = offset,
     term = search,
+    selected = queue,
   ) {
     if (
       shop &&
@@ -119,7 +221,7 @@ export default function Operations() {
     wait(true);
     warn("");
     try {
-      const result = await load(action, term, next, shop);
+      const result = await load(action, term, next, shop, undefined, selected);
       if (action === "export") {
         const file = new Blob(
           [
@@ -141,6 +243,7 @@ export default function Operations() {
         set(result);
         page(next);
         query(term);
+        filter(selected);
         stamp(time(new Date().toISOString()));
       }
     } catch (e) {
@@ -206,6 +309,10 @@ export default function Operations() {
                   </section>
                 ))}
               </div>
+              <p>
+                Counts and CSV cover the whole platform. A subscription in grace
+                may also need review.
+              </p>
               <section>
                 <h2>Merchant directory</h2>
                 <form
@@ -218,6 +325,9 @@ export default function Operations() {
                       String(
                         new FormData(e.currentTarget).get("term") ?? "",
                       ).trim(),
+                      String(
+                        new FormData(e.currentTarget).get("queue") ?? "all",
+                      ),
                     );
                   }}
                 >
@@ -225,12 +335,25 @@ export default function Operations() {
                     Shop name or ID
                     <input name="term" maxLength={80} defaultValue={search} />
                   </label>
+                  <label>
+                    Show shops
+                    <select name="queue" defaultValue={queue}>
+                      <option value="all">All shops</option>
+                      <option value="unreviewed">Awaiting review</option>
+                      <option value="approved">Approved</option>
+                      <option value="suspended">Suspended</option>
+                      <option value="support">Open support cases</option>
+                      <option value="finance">Open finance reviews</option>
+                      <option value="subscriptions">
+                        Subscriptions needing review
+                      </option>
+                    </select>
+                  </label>
                   <button>Search</button>
                 </form>
                 <small>
-                  Unreviewed shops can trade. Suspension blocks new sales and
-                  stops pending promotions. Existing orders and refunds remain
-                  available.
+                  Suspension blocks new sales and stops pending promotions.
+                  Existing orders and refunds remain available.
                 </small>
                 {!data.rows.length && <p>No matching merchants.</p>}
                 {data.rows.map((x) => (
@@ -244,7 +367,14 @@ export default function Operations() {
                       <small>{x.id}</small>
                       <p>
                         {x.plan ?? "Starter"} · {x.access}
-                        {x.until_at ? " · Period ends " + time(x.until_at) : ""}
+                        {x.phase && x.phase !== x.access ? " · " + x.phase : ""}
+                        {x.grace_until
+                          ? " · Grace ends " + time(x.grace_until)
+                          : x.until_at
+                            ? " · Period ends " + time(x.until_at)
+                            : ""}
+                        {x.delayed && " · Verification delayed"}
+                        {x.cancelling && " · Cancellation pending"}
                       </p>
                       <p>
                         Flags · Gateway {x.gateway_flags} · Books {x.book_flags}{" "}
@@ -278,6 +408,7 @@ export default function Operations() {
                           </p>
                         )) ?? <p>No recorded access.</p>}
                       </details>
+                      <Audit key={updated + x.revision} id={x.id} />
                       <div className="crActions">
                         <button
                           onClick={() => run(x.support ? "close" : "open", x)}

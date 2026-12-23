@@ -15,6 +15,7 @@ router = APIRouter()
 class Operation(Strict):
     action: Literal[
         "list",
+        "audit",
         "approve",
         "suspend",
         "open",
@@ -28,6 +29,15 @@ class Operation(Strict):
     readiness_confirmed: bool = Field(default=False, strict=True)
     shop: UUID | None = None
     revision: int | None = Field(default=None, strict=True, ge=0, le=2147483646)
+    queue: Literal[
+        "all",
+        "support",
+        "finance",
+        "unreviewed",
+        "approved",
+        "suspended",
+        "subscriptions",
+    ] = "all"
     search: str = Field(default="", max_length=80, pattern=r"^[^\x00]*$")
     offset: int = Field(default=0, strict=True, ge=0, le=1000000)
 
@@ -35,7 +45,15 @@ class Operation(Strict):
     def target(self):
         if self.readiness_confirmed != (self.action == "pilot_activate"):
             raise ValueError("Confirm agreement, KYC, QR and training for activation")
-        if self.action in ("list", "export"):
+        if self.action == "audit":
+            if (
+                self.shop is None
+                or self.revision is not None
+                or self.search
+                or self.queue != "all"
+            ):
+                raise ValueError("Audit requires a shop and offset only")
+        elif self.action in ("list", "export"):
             if self.shop is not None or self.revision is not None:
                 raise ValueError("Unexpected target")
         elif self.shop is None or self.revision is None:
@@ -56,6 +74,18 @@ async def operations(body: Operation, request: Request, response: Response):
             aal,
         )
         await throttle(request, db, "operations", 45)
+        if body.action == "audit":
+            history = await db.fetchval(
+                "SELECT identity.operations('audit',$1,NULL,'',$2)",
+                body.shop,
+                body.offset,
+            )
+            if not history:
+                raise HTTPException(403, "Access denied")
+            return json.loads(history)
+        await db.execute(
+            "SELECT set_config('billkart.directory_filter',$1,true)", body.queue
+        )
         raw = await db.fetchval(
             "SELECT identity.pilot_operations($1,$2,$3,$4,$5)",
             body.action,
