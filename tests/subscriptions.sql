@@ -19,6 +19,10 @@ BEGIN
  ASSERT plan_id IS NOT NULL;
  result:=identity.subscription(s,'trial',plan_id);
  ASSERT result->>'access'='trial' AND result->>'credits'='4';
+ PERFORM set_config('billkart.user_id',gen_random_uuid()::text,true);
+ ASSERT identity.subscription(s,'list',NULL) IS NULL;
+ ASSERT identity.subscription(s,'cancel',(result->>'id')::uuid) IS NULL;
+ PERFORM set_config('billkart.user_id',actor_id::text,true);
  ASSERT NOT (identity.crm(s,'list',NULL,0)->>'canProfiles')::boolean;
  ASSERT identity.crm(s,'export',NULL,0) IS NOT NULL;
  ASSERT identity.plan_admin('retire',jsonb_build_object('id',plan_id)) IS NOT NULL;
@@ -38,6 +42,11 @@ BEGIN
   RAISE EXCEPTION 'Duplicate period accepted';
  EXCEPTION WHEN unique_violation THEN NULL;
  END;
+ ASSERT jsonb_array_length(identity.subscription(s,'list',NULL)->'history')=2;
+ ASSERT identity.subscription(s,'list',NULL)->'history'->0->>'period_start' IS NOT NULL;
+ UPDATE identity.subscriptions SET delayed=true WHERE shop=s;
+ ASSERT identity.subscription(s,'list',NULL)->>'credits'='0';
+ UPDATE identity.subscriptions SET delayed=false WHERE shop=s;
  ASSERT identity.access_phase(r,p,r.until_at)='starter';
  -- Exercise the time policy in memory without writing payment state or provider events.
  r.phase:='pending';
@@ -51,5 +60,25 @@ BEGIN
  ASSERT identity.subscription(s,'trial',plan_id)->>'conflict'='true';
  ASSERT NOT has_function_privilege(current_user,'identity.subscription_result(uuid,text,text,jsonb)','EXECUTE');
  ASSERT NOT has_table_privilege(current_user,'identity.credit_entries','SELECT');
+ RESET ROLE;
+ -- A local queue row only. No provider binding, payment or webhook is created.
+ INSERT INTO identity.subscriptions(shop,plan,phase,trial)
+ VALUES(s,plan_id,'queued',false) RETURNING * INTO r;
+ SET LOCAL ROLE bk_gateway;
+ result:=identity.subscription_claim(s);
+ ASSERT result->>'create'='true';
+ RESET ROLE;
+ UPDATE identity.subscriptions SET leased_until=now()-interval '1 second' WHERE id=r.id;
+ PERFORM identity.subscription_result((result->>'lease')::uuid,NULL,NULL,'[]');
+ ASSERT (SELECT NOT delayed AND lease IS NOT NULL FROM identity.subscriptions WHERE id=r.id);
+ result:=identity.subscription_claim(s);
+ ASSERT result->>'create'='false';
+ PERFORM identity.subscription(s,'cancel',r.id);
+ PERFORM identity.subscription_result((result->>'lease')::uuid,NULL,NULL,'[]');
+ result:=identity.subscription_claim(s);
+ ASSERT result->>'cancel'='true';
+ PERFORM identity.subscription_result((result->>'lease')::uuid,NULL,NULL,'[]');
+ ASSERT identity.subscription_claim(s) IS NULL;
+ ASSERT (SELECT count(*) FROM identity.credit_entries WHERE subscription=r.id)=0;
 END $$;
 ROLLBACK;

@@ -10,7 +10,9 @@ try {
       r.url().includes("/merchant?action="),
     );
     await page.goto("http://127.0.0.1:3000/" + route);
-    assert.equal((await denied).status(), 401);
+    const response = await denied;
+    assert.equal(response.status(), 401);
+    assert.match(response.headers()["cache-control"] ?? "", /no-store/);
     await page.getByText("Sign in and refresh.").waitFor({ timeout: 5000 });
     assert.equal(await page.locator("form").count(), 0);
     assert(

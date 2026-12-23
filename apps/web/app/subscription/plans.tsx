@@ -25,11 +25,17 @@ type State = {
   until?: string;
   checked?: string;
   credits: number;
+  reserved: number;
   cancelling: boolean;
   delayed: boolean;
   sandbox: boolean;
   checkout?: string;
-  history: { stamp: string; units: number; period_end: string }[];
+  history: {
+    stamp: string;
+    units: number;
+    period_start: string;
+    period_end: string;
+  }[];
 };
 function date(value: string) {
   return (
@@ -139,8 +145,12 @@ export function Plans({ admin }: { admin: boolean }) {
                 </section>
                 <section>
                   <small>Available credits</small>
-                  <strong>{data.credits}</strong>Unused credits expire each
-                  period.
+                  <strong>{data.credits}</strong>
+                  {data.delayed
+                    ? "Credits paused until verification."
+                    : data.reserved > 0
+                      ? data.reserved + " reserved for campaigns."
+                      : "Unused credits expire each period."}
                 </section>
               </div>
               {data.id && (
@@ -152,7 +162,14 @@ export function Plans({ admin }: { admin: boolean }) {
                         ? "Trial in progress"
                         : "Sandbox · " + data.phase}
                   </h2>
-                  {data.until && <p>Period ends {date(data.until)}</p>}
+                  {data.until && (
+                    <p>
+                      {data.access === "grace"
+                        ? "Grace ends"
+                        : "Access through"}{" "}
+                      {date(data.until)}
+                    </p>
+                  )}
                   {data.checked && <p>Last verified {date(data.checked)}</p>}
                   {data.delayed && (
                     <p role="alert">
@@ -194,11 +211,13 @@ export function Plans({ admin }: { admin: boolean }) {
                 <details>
                   <summary>Credit history</summary>
                   {data.history.map((h) => (
-                    <div className="crRow" key={h.stamp}>
+                    <div className="crRow" key={h.stamp + h.period_start}>
                       <b>
                         +{h.units} · {date(h.stamp)}
                       </b>
-                      <small>Period ends {date(h.period_end)}</small>
+                      <small>
+                        {date(h.period_start)} to {date(h.period_end)}
+                      </small>
                     </div>
                   ))}
                 </details>

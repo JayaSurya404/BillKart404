@@ -37,6 +37,16 @@ The Test Mode APIs recovered from HTTP 401. An MFA administrator published the v
 2. From the repo root run `uv run --frozen python scripts/sandbox_hook.py --check-replay` with the existing Windows ngrok configuration. The pinned official Docker image uses the configuration read-only. It avoids the obsolete system client and leaves Windows protection enabled. Only the signed webhook route is forwarded. Omit the replay option for normal sandbox use.
 3. Verify delivery using a genuine test event. The temporary listener stops after 30 minutes. To end early use `docker ps --filter name=billkart-test-hook-` and stop the specific test container with `docker stop <container-name>`. The tunnel was stopped after this test. During downtime the API continues polling eligible subscriptions. Recheck webhook status before another run.
 
+## Balance and renewal checks
+
+Apply 036 after 035 and restart the API before updating the owner page. The v1 owner response now reports available credits net of eligible reservations, a separate `reserved` count and `period_start` on recent grants. The dates distinguish prepaid periods recorded at the same time. During a verification delay both counts show zero until reconciliation. No hold is released by reading the balance. Refresh after a change. Grace keeps permitted CRM access without extending a credit period.
+
+The worker rejects expired leases. A webhook wake or first cancellation during a claim queues one immediate follow-up instead of waiting for the normal polling interval. A failed check without another wake retains the 90-second backoff. An ambiguous creation still uses request lookup on retry.
+
+Local rollback tests in `tests/subscriptions.sql` and `tests/campaigns.sql` cover non-owner denial, delayed checks, stale leases, cancellation during verification and credit availability moving from 20 to 5 and back to 20 after consent withdrawal. No provider events were generated. No open paid mandate exists in this local database. Unattended renewal still requires a separately authorized sandbox mandate and a second automatic capture with a distinct paid invoice and exactly one additional grant. Recheck replay and cancellation before launch. Pricing, trial duration and billing details remain owner decisions.
+
+To roll back, pause new reservations and the worker, retain all history and the additive recheck column, restore the prior app and the four matching function definitions from 021 only. Reconcile pending checks before resuming. Keep credit display disabled until balances agree with reservations.
+
 ## Recovery
 
 Stop the API and worker before replaying migrations. Back up PostgreSQL and reconcile outstanding provider mandates separately. To disable new sales retire paid plans. If rolling back application code keep the 021 CRM gate and block older CRM routes until compatible checks are restored. Preserve subscriptions, event digests, audit and credit history. Reapply migrations with `pnpm infra` while offline, run SQL checks and verify Starter restrictions before reopening.

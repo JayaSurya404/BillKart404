@@ -98,8 +98,13 @@ async def plans(body: Manage | Publish, request: Request, response: Response):
 
 @router.post("/v1/shops/subscription")
 async def subscription(
-    shop_id: UUID, body: Enrollment, request: Request, ctx=shop_context
+    shop_id: UUID,
+    body: Enrollment,
+    request: Request,
+    response: Response,
+    ctx=shop_context,
 ):
+    response.headers["Cache-Control"] = "private, no-store"
     db = ctx[0]
     state = request.app.state
     cfg = state.settings
