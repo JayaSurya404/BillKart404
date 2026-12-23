@@ -67,6 +67,7 @@ const sql = [
   "037_campaign_consent",
   "038_operations_reporting",
   "039_sponsor_reporting",
+  "040_pilot_monitor",
 ]
   .map((name) => readFileSync("database/migrations/" + name + ".sql", "utf8"))
   .join("\n");

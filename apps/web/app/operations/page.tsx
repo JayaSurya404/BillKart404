@@ -184,6 +184,132 @@ function Audit({ id }: { id: string }) {
     </section>
   );
 }
+type PilotReport = {
+  day: string;
+  observed: string;
+  more: boolean;
+  rows: (Pick<Shop, "id" | "name" | "support" | "finance"> & {
+    active: boolean;
+    paid: number;
+    gross: number;
+    refunded: number;
+    unresolved: number;
+    waiting: number;
+    oldest: string | null;
+  })[];
+};
+
+function PilotMonitor() {
+  const [report, setReport] = useState<PilotReport>(),
+    [days, setDays] = useState(0),
+    [offset, setOffset] = useState(0),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function read(start: number) {
+    setBusy(true);
+    setError("");
+    try {
+      setReport(
+        await post<PilotReport>({
+          action: "pilot_monitor",
+          days_back: days,
+          offset: start,
+        }),
+      );
+      setOffset(start);
+    } catch (e) {
+      setReport(undefined);
+      setError(e instanceof Error ? e.message : "Pilot report unavailable.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section aria-labelledby="pilot-title">
+      <h2 id="pilot-title">Pilot monitoring</h2>
+      <p>
+        Review enrolled and paused shops. Refunds follow the original payment
+        day. Kitchen and support status are current at refresh.
+      </p>
+      <fieldset disabled={busy}>
+        <div className="crActions">
+          <label>
+            Payment day (IST)
+            <select
+              value={days}
+              onChange={(e) => {
+                setDays(Number(e.target.value));
+                setReport(undefined);
+                setError("");
+              }}
+            >
+              {Array.from({ length: 31 }, (_, i) => (
+                <option key={i} value={i}>
+                  {i === 0 ? "Today" : i === 1 ? "Yesterday" : i + " days ago"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button onClick={() => read(0)}>
+            {busy
+              ? "Checking…"
+              : report
+                ? "Refresh pilot report"
+                : "View pilot report"}
+          </button>
+          {report && (
+            <button onClick={() => setReport(undefined)}>Hide report</button>
+          )}
+        </div>
+        {error && <p role="alert">{error}</p>}
+        {report && (
+          <>
+            <p role="status">
+              Payments on {report.day} · Checked {time(report.observed)}
+            </p>
+            {!report.rows.length && <p>No pilot shops on this page.</p>}
+            {report.rows.map((row) => (
+              <article className="crRow" key={row.id}>
+                <div>
+                  <small>
+                    {row.active ? "Enrolled" : "Paused"}
+                    {row.support ? " · Support case open" : ""}
+                    {row.finance ? " · Finance review" : ""}
+                  </small>
+                  <h3>{row.name}</h3>
+                  <small>{row.id}</small>
+                  <p>
+                    {row.paid} paid · Gross ₹{(row.gross / 100).toFixed(2)} ·
+                    Refunded ₹{(row.refunded / 100).toFixed(2)} ·{" "}
+                    {row.unresolved} refunds pending or under review
+                  </p>
+                  <p>
+                    Kitchen · {row.waiting} awaiting collection
+                    {row.oldest && " · Oldest payment " + time(row.oldest)}
+                  </p>
+                </div>
+              </article>
+            ))}
+            {(offset > 0 || report.more) && (
+              <div className="crActions">
+                <button disabled={!offset} onClick={() => read(offset - 20)}>
+                  Previous pilot shops
+                </button>
+                <button
+                  disabled={!report.more}
+                  onClick={() => read(offset + 20)}
+                >
+                  Next pilot shops
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </fieldset>
+    </section>
+  );
+}
+
 export default function Operations() {
   const [data, set] = useState<Report>(),
     [busy, wait] = useState(true),
@@ -313,6 +439,7 @@ export default function Operations() {
                 Counts and CSV cover the whole platform. A subscription in grace
                 may also need review.
               </p>
+              <PilotMonitor key={updated} />
               <section>
                 <h2>Merchant directory</h2>
                 <form

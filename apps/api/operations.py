@@ -23,9 +23,11 @@ class Operation(Strict):
         "investigate",
         "clear",
         "export",
+        "pilot_monitor",
         "pilot_activate",
         "pilot_pause",
     ]
+    days_back: int = Field(default=0, strict=True, ge=0, le=30)
     readiness_confirmed: bool = Field(default=False, strict=True)
     shop: UUID | None = None
     revision: int | None = Field(default=None, strict=True, ge=0, le=2147483646)
@@ -45,7 +47,17 @@ class Operation(Strict):
     def target(self):
         if self.readiness_confirmed != (self.action == "pilot_activate"):
             raise ValueError("Confirm agreement, KYC, QR and training for activation")
-        if self.action == "audit":
+        if self.action != "pilot_monitor" and self.days_back:
+            raise ValueError("Only pilot monitoring accepts a day selection")
+        if self.action == "pilot_monitor":
+            if (
+                self.shop is not None
+                or self.revision is not None
+                or self.search
+                or self.queue != "all"
+            ):
+                raise ValueError("Unexpected pilot report filter")
+        elif self.action == "audit":
             if (
                 self.shop is None
                 or self.revision is not None
@@ -74,6 +86,13 @@ async def operations(body: Operation, request: Request, response: Response):
             aal,
         )
         await throttle(request, db, "operations", 45)
+        if body.action == "pilot_monitor":
+            report = await db.fetchval(
+                "SELECT identity.pilot_monitor($1,$2)", body.days_back, body.offset
+            )
+            if not report:
+                raise HTTPException(403, "Access denied")
+            return json.loads(report)
         if body.action == "audit":
             history = await db.fetchval(
                 "SELECT identity.operations('audit',$1,NULL,'',$2)",

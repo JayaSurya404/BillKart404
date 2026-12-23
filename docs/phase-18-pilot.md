@@ -20,6 +20,18 @@ ON CONFLICT(singleton) DO UPDATE SET mode=excluded.mode;
 
 `POST /v1/shops/operations` accepts `pilot_activate` with shop UUID, current revision and boolean `readiness_confirmed=true`, or `pilot_pause` with shop and revision. Missing confirmation returns 422. Existing MFA, throttling and revision checks apply. Refresh on 409. The normal report adds pilot_mode, pilot_count and a nullable pilot per row. The latter contains active, started, orders, paid, gateway, gross and refunded. Counts cover orders created since first admission, including resumed service. Gross uses received orders and refunds include processed amounts only, both in paise. Gateway counts require a recorded gateway payment. These figures exclude standalone invoices and do not prove settlement.
 
+## Daily pilot monitoring
+
+Open **Operations → Pilot monitoring** with an MFA administrator session. Choose today or one of the preceding 30 IST calendar days and select **View pilot report**. The report covers enrolled and paused shops only. A local installation with no pilot participants correctly has no rows. Viewing this report does not enable sales.
+
+- Count paid orders by receipt time in Asia/Kolkata, restricted to orders created since first admission. Gross is before refunds. Processed refunds are attributed to the original payment day, even when returned later. The unresolved count covers queued, pending and review refunds against those payments. Exclude standalone invoices. Use provider records for settlement confirmation.
+- Kitchen counts include paid, tokened orders still awaiting collection across all days. Check the oldest payment with the merchant before escalating. A pause does not clear the backlog. Current support and finance flags appear alongside the shop ID. Use that ID in the merchant directory to open a case, review history or pause intake.
+- Refresh at the start and end of each peak period. Record IST time, shop alias, affected workflow, observed delay, staff feedback, issue owner and next review in the restricted support log. Recheck with the merchant before closing. Page results are separate snapshots. Restart from page one after changes or an IST date rollover.
+
+Migration 040 adds a receipt index and the administrator-only report function. Apply before updating the API. For rollback restore the prior web and API builds, then retire the unused function and index in a reviewed migration. Preserve the policy, enrolments and audit records.
+
+The v1 operations POST accepts `{"action":"pilot_monitor","days_back":0,"offset":0}`. Each audited read returns day, observed, more and up to 20 shops ordered by name and ID. Amounts are in paise. No customer or transaction identifiers are returned. The API and database require MFA administrator access. The regular operations throttle applies.
+
 ## Merchant handover
 
 - Recruit willing merchants. Obtain signed terms and KYC confirmation through the approved provider. Record only completion and a restricted evidence reference. Agree on business hours, support contact, permitted tenders and who may authorize returns.
@@ -48,4 +60,8 @@ For every shop record the physical QR result, device delivery, authentic transac
 
 ## Local evidence
 
-Run `pnpm infra` then `Get-Content tests/pilot.sql -Raw | docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart` in isolated development. The transaction rolls back. Madurai Pilot Tiffin recorded an 8,500 paise sale with a 1,500 paise cash return during pause. Salem Meals was approved but could not sell. Tests check missing policy, role and MFA denial, stale changes, admission limit, suspension, retained totals and blocked orders, gateway inserts and invoices. Run `node tests/operations.mjs` with local servers to check signed-out denial. A real signed-in administrator and physical merchant devices remain required for final acceptance.
+Run `pnpm infra` then `Get-Content tests/pilot.sql -Raw | docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U billkart -d billkart` in isolated development. The transaction rolls back. Madurai Pilot Tiffin recorded an 8,500 paise sale with two partial cash returns of 1,500 and 500 paise during pause. The report counted one paid order and 2,000 paise returned. A separate 21-shop pagination check used a temporary test capacity of 25 within the same rollback transaction. The local policy and actual pilot limit were unchanged. Salem Meals was approved but could not sell. Tests check missing policy, role and MFA denial, stale changes, admission limit, suspension, retained totals and blocked orders, gateway inserts and invoices. Run `node tests/operations.mjs` with local servers to check signed-out denial. A real signed-in administrator and physical merchant devices remain required for final acceptance.
+
+### Local verification
+
+Use the [local restart commands](phase-16-infrastructure.md#local-restart) from the worktree root after `pnpm infra` applies migration 040. Run the rollback test above, then open http://127.0.0.1:3000/operations. Without administrator MFA the report must be unavailable. With MFA select **View pilot report**, switch from Today to Yesterday and refresh. Expect the selected IST date with no participants on an empty local pilot. Do not activate real shops for this check.

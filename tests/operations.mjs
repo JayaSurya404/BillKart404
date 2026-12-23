@@ -18,7 +18,9 @@ try {
     assert.equal(await page.locator("form").count(), 0);
     assert.equal(
       await page
-        .getByRole("button", { name: /Activate pilot|Pause pilot sales/ })
+        .getByRole("button", {
+          name: /Activate pilot|Pause pilot sales|View pilot report/,
+        })
         .count(),
       0,
     );
@@ -28,6 +30,14 @@ try {
       ),
     );
   }
+  const deniedReport = await page.request.post(
+    "http://127.0.0.1:3000/merchant?action=operations",
+    {
+      headers: { Origin: "http://127.0.0.1:3000" },
+      data: { action: "pilot_monitor" },
+    },
+  );
+  assert.equal(deniedReport.status(), 401);
   const invalid = await page.request.post(
     "http://127.0.0.1:3000/merchant?action=operations",
     {

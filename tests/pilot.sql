@@ -18,6 +18,7 @@ BEGIN
  INSERT INTO identity.pilot_policy(mode) VALUES('pilot');
  SET LOCAL ROLE bk_identity;
  PERFORM set_config('billkart.user_id',m::text,true),set_config('billkart.aal','aal2',true);
+ ASSERT identity.pilot_monitor(0,0) IS NULL;
  ASSERT identity.pilot_operations('pilot_activate',s,0,'',0) IS NULL;
  BEGIN
   UPDATE identity.pilot_policy SET mode='local';
@@ -25,7 +26,9 @@ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  PERFORM set_config('billkart.user_id',a::text,true),set_config('billkart.aal','aal1',true);
  ASSERT identity.pilot_operations('pilot_activate',s,0,'',0) IS NULL;
+ ASSERT identity.pilot_monitor(0,0) IS NULL;
  PERFORM set_config('billkart.aal','aal2',true);
+ ASSERT identity.pilot_monitor(31,0) IS NULL AND identity.pilot_monitor(0,-1) IS NULL;
  ASSERT identity.pilot_operations('pilot_activate',s,0,'',0) ? 'conflict';
  ASSERT identity.pilot_operations('approve',s,0,s::text,0)#>>'{rows,0,state}'='approved';
  ASSERT identity.pilot_operations('approve',other,0,other::text,0)#>>'{rows,0,state}'='approved';
@@ -67,6 +70,21 @@ BEGIN
  ASSERT identity.reserve_refund(s,ref,gen_random_uuid(),1500,8500,'return','cash')='processed';
  PERFORM set_config('billkart.user_id',a::text,true);
  ASSERT identity.pilot_operations('list',NULL,NULL,s::text,0)#>>'{rows,0,pilot,refunded}'='1500';
+ SET LOCAL ROLE bk_identity;
+ r:=identity.pilot_monitor(0,0);
+ ASSERT jsonb_array_length(r->'rows')=1 AND r#>>'{rows,0,id}'=s::text;
+ ASSERT r#>'{rows,0}' @> '{"active":false,"paid":1,"gross":8500,"refunded":1500,"unresolved":0,"waiting":1}';
+ ASSERT r#>>'{rows,0,oldest}' IS NOT NULL;
+ ASSERT (r#>'{rows,0}') - ARRAY['id','name','active','support','finance','paid',
+   'gross','refunded','unresolved','waiting','oldest']='{}'::jsonb;
+ ASSERT identity.pilot_monitor(1,0)#>'{rows,0}' @> '{"paid":0,"refunded":0,"waiting":1}';
+ ASSERT identity.pilot_monitor(0,20)->'rows'='[]'::jsonb;
+ RESET ROLE;
+ ASSERT EXISTS(SELECT FROM identity.plan_audit WHERE actor=a AND action LIKE 'operations.pilot_monitor:%');
+ PERFORM set_config('billkart.user_id',m::text,true);
+ ASSERT identity.reserve_refund(s,ref,gen_random_uuid(),500,7000,'return','cash')='processed';
+ PERFORM set_config('billkart.user_id',a::text,true);
+ ASSERT identity.pilot_monitor(0,0)#>'{rows,0}' @> '{"paid":1,"gross":8500,"refunded":2000}';
  BEGIN
   INSERT INTO identity.gateway_orders(shop_id,reference) VALUES(s,ref);
   RAISE EXCEPTION 'Paused gateway accepted';
@@ -94,5 +112,22 @@ BEGIN
  ASSERT identity.launch_ready(true);
  UPDATE identity.pilot_policy SET capacity=5;
  ASSERT NOT identity.launch_ready(true);
+ UPDATE identity.pilot_policy SET capacity=25;
+ FOR i IN 7..21 LOOP
+  extra:=gen_random_uuid();
+  INSERT INTO identity.shops VALUES(extra,'Pilot capacity test');
+  INSERT INTO identity.memberships VALUES(extra,m,'owner');
+  PERFORM identity.pilot_operations('approve',extra,0,'',0);
+  ASSERT identity.pilot_operations('pilot_activate',extra,1,'',0)->>'pilot_count'=i::text;
+ END LOOP;
+ PERFORM identity.pilot_operations('open',extra,2,'',0);
+ PERFORM identity.pilot_operations('investigate',extra,3,'',0);
+ r:=identity.pilot_monitor(0,0);
+ ASSERT jsonb_array_length(r->'rows')=20 AND r->>'more'='true';
+ ASSERT identity.pilot_monitor(0,20)->>'more'='false';
+ WITH cohort AS (SELECT value FROM jsonb_array_elements((r->'rows') || (identity.pilot_monitor(0,20)->'rows')))
+ SELECT jsonb_build_object('unique',count(DISTINCT value->>'id'),'paid',sum((value->>'paid')::int),
+   'issues',count(*) FILTER(WHERE value @> '{"finance":true,"support":true}')) INTO r FROM cohort;
+ ASSERT r='{"unique":21,"paid":1,"issues":1}'::jsonb;
 END $$;
 ROLLBACK;
