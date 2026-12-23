@@ -20,6 +20,7 @@ import {
   ReceiptText,
   Users,
 } from "lucide-react";
+import { InstallAction } from "../install";
 import { Brand } from "../brand";
 
 type Shop = { id: string; name: string; role: string; profile?: unknown };
@@ -177,6 +178,7 @@ export function Navigation<T extends Shop>({
                   <Plus size={19} /> New shop
                 </button>
               )}
+              <InstallAction />
             </nav>
           </>
         )}

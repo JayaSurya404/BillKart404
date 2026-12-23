@@ -1,4 +1,4 @@
-const version = "billkart-shell-2";
+const version = "billkart-shell-3";
 const assets = ["/offline.html", "/merchant-192.png", "/merchant-512.png"];
 self.addEventListener("install", (event) =>
   event.waitUntil(
@@ -10,7 +10,12 @@ self.addEventListener("install", (event) =>
           redirect: "error",
           cache: "reload",
         });
-        if (!response.ok) throw Error("Offline assets unavailable");
+        const expected = path.endsWith(".png") ? "image/png" : "text/html";
+        if (
+          response.status !== 200 ||
+          response.headers.get("content-type")?.split(";")[0] !== expected
+        )
+          throw Error("Offline assets unavailable");
         await cache.put(path, response);
       }
     })(),

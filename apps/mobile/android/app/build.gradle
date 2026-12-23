@@ -18,7 +18,13 @@ android {
         }
     }
     buildTypes {
+        debug {
+            buildConfigField "String", "MERCHANT_LINK", '"billkart-dev://merchant/"'
+            buildConfigField "String", "MERCHANT_ORIGIN", '"http://127.0.0.1:3000"'
+        }
         release {
+            buildConfigField "String", "MERCHANT_LINK", '""'
+            buildConfigField "String", "MERCHANT_ORIGIN", '""'
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

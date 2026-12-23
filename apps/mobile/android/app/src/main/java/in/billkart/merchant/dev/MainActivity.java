@@ -7,7 +7,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle state) {
-        registerPlugin(Merchant.class);
+        if (BuildConfig.DEBUG) registerPlugin(Merchant.class);
         super.onCreate(state);
         if (state == null) handle(getIntent());
     }
@@ -19,9 +19,13 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void handle(Intent intent) {
-        if (!Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        if (!BuildConfig.DEBUG || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
         String link = intent.getDataString();
-        if ("billkart-dev://merchant/shops".equals(link)) Merchant.open(this, "shops");
-        if ("billkart-dev://merchant/account".equals(link)) Merchant.open(this, "account");
+        for (String route : new String[]{"shops", "account"}) {
+            if ((BuildConfig.MERCHANT_LINK + route).equals(link)) {
+                Merchant.open(this, route);
+                return;
+            }
+        }
     }
 }
