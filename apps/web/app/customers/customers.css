@@ -68,6 +68,7 @@
   padding-top: 14px;
 }
 .crm button,
+.crm select,
 .crm input {
   padding: 11px 14px;
   min-height: 44px;
@@ -107,4 +108,14 @@
 .crm .crActions a {
   color: var(--green);
   text-decoration: underline;
+}
+
+.crm .crActions select {
+  display: block;
+  margin-top: 5px;
+  background: white;
+  color: var(--ink);
+}
+.crm .crActions label {
+  max-width: 100%;
 }

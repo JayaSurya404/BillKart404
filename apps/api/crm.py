@@ -10,7 +10,7 @@ from typing import Literal
 from uuid import UUID
 
 import asyncpg
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from public_menu import limit
 from pydantic import (
     BaseModel,
@@ -40,6 +40,7 @@ class Visit(Strict):
 
 class Mine(Strict):
     action: Literal["mine"]
+    offset: int = Field(strict=True, ge=0, le=1000000, default=0)
 
 
 class Preference(Strict):
@@ -66,6 +67,8 @@ class Offers(Strict):
 class Dashboard(Strict):
     action: Literal["list", "export", "review", "resolve"]
     case: UUID | None = None
+    segment: Literal["all", "first", "repeat", "recent"] = "all"
+    case_offset: int = Field(strict=True, ge=0, le=1000000, default=0)
     offset: int = Field(strict=True, ge=0, le=1000000, default=0)
 
 
@@ -88,8 +91,17 @@ async def change(db, cipher, body, session) -> dict:
         ok = await db.fetchval(
             "SELECT identity.save_visit($1,$2,$3)", body.code, body.attempt, proof
         )
+    elif isinstance(body, Preference) and body.action == "access":
+        report = await db.fetchval(
+            "SELECT identity.masked_report($1,$2)", body.profile, body.revision
+        )
+        if not report:
+            raise HTTPException(409, "Refresh your saved visits.")
+        return json.loads(report)
     elif isinstance(body, Mine):
-        return json.loads(await db.fetchval("SELECT identity.my_privacy()"))
+        return json.loads(
+            await db.fetchval("SELECT identity.my_privacy_page($1)", body.offset)
+        )
     else:
         encrypted = tail = None
         if isinstance(body, Contact):
@@ -122,7 +134,8 @@ async def throttle(request, db, scope, maximum):
 
 
 @router.post("/v1/privacy")
-async def privacy(request: Request, ctx=shop_context):
+async def privacy(request: Request, response: Response, ctx=shop_context):
+    response.headers["Cache-Control"] = "private, no-store"
     await throttle(request, ctx[0], "self", 45)
     raw = await request.body()
     if len(raw) > 1024:
@@ -136,7 +149,14 @@ async def privacy(request: Request, ctx=shop_context):
 
 
 @router.post("/v1/shops/crm")
-async def crm(shop_id: UUID, body: Dashboard, request: Request, ctx=shop_context):
+async def crm(
+    shop_id: UUID,
+    body: Dashboard,
+    request: Request,
+    response: Response,
+    ctx=shop_context,
+):
+    response.headers["Cache-Control"] = "private, no-store"
     await throttle(
         request,
         ctx[0],
@@ -146,7 +166,13 @@ async def crm(shop_id: UUID, body: Dashboard, request: Request, ctx=shop_context
     if (body.action in ("review", "resolve")) != (body.case is not None):
         raise HTTPException(422, "Check case")
     raw = await ctx[0].fetchval(
-        "SELECT identity.crm($1,$2,$3,$4)", shop_id, body.action, body.case, body.offset
+        "SELECT identity.crm_v2($1,$2,$3,$4,$5,$6)",
+        shop_id,
+        body.action,
+        body.case,
+        body.offset,
+        body.case_offset,
+        body.segment,
     )
     if not raw:
         raise HTTPException(403, "Owner access required")

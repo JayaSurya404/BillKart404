@@ -11,6 +11,8 @@ type Counts = {
   visits: number;
 };
 type CRM = Counts & {
+  matching: number;
+  caseCount: number;
   canProfiles: boolean;
   canExport: boolean;
   shop: string;
@@ -31,14 +33,26 @@ type CRM = Counts & {
 };
 const date = (s: string) =>
   new Date(s).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
-async function call(action: string, offset: number, id?: string) {
+async function call(
+  action: string,
+  offset: number,
+  id?: string,
+  segment = "all",
+  caseOffset = 0,
+) {
   const shop = new URLSearchParams(location.search).get("shop") ?? "";
   const response = await fetch(
     "/merchant?action=crm&shop=" + encodeURIComponent(shop),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, offset, case: id }),
+      body: JSON.stringify({
+        action,
+        offset,
+        case: id,
+        segment,
+        case_offset: caseOffset,
+      }),
       cache: "no-store",
       signal: AbortSignal.timeout(12000),
     },
@@ -49,6 +63,8 @@ async function call(action: string, offset: number, id?: string) {
 export default function Customers() {
   const [query, search] = useState("");
   const [data, set] = useState<CRM>(),
+    [caseOffset, casePage] = useState(0),
+    [segment, filter] = useState("all"),
     [offset, page] = useState(0),
     [busy, wait] = useState(true),
     [error, fail] = useState(false);
@@ -58,12 +74,18 @@ export default function Customers() {
       p.id.slice(0, 8).toLowerCase().includes(q) || !!p.suffix?.includes(q)
     );
   }
-  async function load(action = "list", start = offset, id?: string) {
+  async function load(
+    action = "list",
+    start = offset,
+    id?: string,
+    group = segment,
+    cases = caseOffset,
+  ) {
     search("");
     wait(true);
     fail(false);
     try {
-      const result = await call(action, start, id);
+      const result = await call(action, start, id, group, cases);
       if (action === "export") {
         const { profiles, repeat, recent, visits } = result as Counts;
         const link = document.createElement("a");
@@ -83,6 +105,8 @@ export default function Customers() {
       } else {
         set(result);
         page(start);
+        casePage(cases);
+        filter(group);
       }
     } catch {
       set(undefined);
@@ -118,7 +142,9 @@ export default function Customers() {
         </p>
         <fieldset disabled={busy}>
           <div className="crActions">
-            <button onClick={() => load("list", 0)}>Refresh</button>
+            <button onClick={() => load("list", 0, undefined, "all", 0)}>
+              Refresh
+            </button>
             {data?.canExport && (
               <button onClick={() => load("export")}>
                 Export counts · CSV
@@ -146,6 +172,23 @@ export default function Customers() {
               {data.canProfiles ? (
                 <section>
                   <h2>Saved profiles</h2>
+                  <div className="crActions">
+                    <label>
+                      Visit segment
+                      <select
+                        value={segment}
+                        onChange={(e) =>
+                          load("list", 0, undefined, e.target.value)
+                        }
+                      >
+                        <option value="all">All saved profiles</option>
+                        <option value="first">One visit in 90 days</option>
+                        <option value="repeat">Two or more in 90 days</option>
+                        <option value="recent">Visited in 30 days</option>
+                      </select>
+                    </label>
+                    <span role="status">{data.matching} matching profiles</span>
+                  </div>
                   {data.rows.length > 0 && (
                     <label className="profileSearch">
                       Search this page by customer reference or visible phone
@@ -181,7 +224,7 @@ export default function Customers() {
                         {p.visits >= 2
                           ? "Repeat"
                           : p.visits === 1
-                            ? "First visit"
+                            ? "One saved visit"
                             : "No recent visit"}
                         <small>
                           {p.latest && "Last visit " + date(p.latest)}
@@ -189,7 +232,7 @@ export default function Customers() {
                       </div>
                     </div>
                   ))}
-                  {data.profiles > 40 && (
+                  {(data.matching > 40 || offset > 0) && (
                     <div className="crActions">
                       <button
                         disabled={!offset}
@@ -198,7 +241,7 @@ export default function Customers() {
                         Previous
                       </button>
                       <button
-                        disabled={offset + 40 >= data.profiles}
+                        disabled={offset + 40 >= data.matching}
                         onClick={() => load("list", offset + 40)}
                       >
                         Next
@@ -218,6 +261,42 @@ export default function Customers() {
                   Open cases first · Customers see status changes in My visits
                   &amp; privacy.
                 </small>
+                {(data.caseCount > 40 || caseOffset > 0) && (
+                  <div className="crActions">
+                    <button
+                      disabled={!caseOffset}
+                      onClick={() =>
+                        load(
+                          "list",
+                          offset,
+                          undefined,
+                          segment,
+                          caseOffset - 40,
+                        )
+                      }
+                    >
+                      Previous requests
+                    </button>
+                    <span>
+                      Page {caseOffset / 40 + 1} of{" "}
+                      {Math.max(1, Math.ceil(data.caseCount / 40))}
+                    </span>
+                    <button
+                      disabled={caseOffset + 40 >= data.caseCount}
+                      onClick={() =>
+                        load(
+                          "list",
+                          offset,
+                          undefined,
+                          segment,
+                          caseOffset + 40,
+                        )
+                      }
+                    >
+                      Next requests
+                    </button>
+                  </div>
+                )}
                 {!data.cases.length && <p>No privacy requests.</p>}
                 {data.cases.map((c) => (
                   <div key={c.id} className="crRow">
@@ -237,7 +316,13 @@ export default function Customers() {
                     ) : (
                       <button
                         onClick={() =>
-                          load(c.reviewed ? "resolve" : "review", offset, c.id)
+                          load(
+                            c.reviewed ? "resolve" : "review",
+                            offset,
+                            c.id,
+                            segment,
+                            c.reviewed ? 0 : caseOffset,
+                          )
                         }
                       >
                         {c.reviewed ? "Mark resolved" : "Start review"}

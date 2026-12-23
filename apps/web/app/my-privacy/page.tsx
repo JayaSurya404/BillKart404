@@ -23,7 +23,7 @@ type Event = {
   reviewed: string | null;
   resolved: string | null;
 };
-type Mine = { profiles: Profile[]; history: Event[] };
+type Mine = { moreHistory: boolean; profiles: Profile[]; history: Event[] };
 const date = (s: string) =>
   new Date(s).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 const labels: Record<string, string> = {
@@ -38,15 +38,16 @@ const labels: Record<string, string> = {
 };
 export default function Preferences() {
   const [mine, set] = useState<Mine>(),
-    [busy, wait] = useState(false),
+    [offset, page] = useState(0),
+    [busy, wait] = useState(true),
     [message, tell] = useState("");
-  async function run(p?: Profile, action?: string, phone?: string) {
+  async function run(p?: Profile, action?: string, phone?: string, start = 0) {
     if (busy) return;
     wait(true);
     tell("");
     try {
-      if (p && action)
-        await privacy({
+      if (p && action) {
+        const result = await privacy<{ profile?: unknown; history?: unknown }>({
           action,
           phone,
           profile: p.id,
@@ -55,23 +56,23 @@ export default function Preferences() {
             ? "visits-v1"
             : undefined,
         });
-      const next = await privacy<Mine>({ action: "mine" });
-      set(next);
-      if (p && action === "access") {
-        const report = {
-          profile: next.profiles.find((x) => x.id === p.id),
-          history: next.history,
-        };
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(
-          new Blob([JSON.stringify(report, null, 2)], {
-            type: "application/json",
-          }),
-        );
-        link.download = "my-masked-privacy-report.json";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        if (action === "access") {
+          if (!result.profile || !Array.isArray(result.history))
+            throw Error("Report unavailable");
+          const report = { profile: result.profile, history: result.history };
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(
+            new Blob([JSON.stringify(report, null, 2)], {
+              type: "application/json",
+            }),
+          );
+          link.download = "my-masked-privacy-report.json";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        }
       }
+      set(await privacy<Mine>({ action: "mine", offset: start }));
+      page(start);
       if (action) tell(labels[action]);
     } catch (e) {
       set(undefined);
@@ -94,6 +95,9 @@ export default function Preferences() {
       })
       .catch(() => {
         if (active) tell("Sign in or refresh to load your visits.");
+      })
+      .finally(() => {
+        if (active) wait(false);
       });
     return () => {
       active = false;
@@ -195,13 +199,13 @@ export default function Preferences() {
               )}
               <h3>Privacy requests</h3>
               <p>
-                Download a masked copy of this profile and your account
-                activity, or request a privacy review by the shop owner. Track
-                the request below.
+                Download this masked profile and up to 200 recent activity
+                entries for this shop only. You can also ask the owner to review
+                a privacy request and track its status below.
               </p>
               <div className="crActions">
                 <button onClick={() => run(p, "access")}>
-                  Download my report
+                  Download shop report
                 </button>
                 <button onClick={() => run(p, "grievance")}>
                   Request privacy review
@@ -222,7 +226,28 @@ export default function Preferences() {
           ))}
           <section>
             <h2>Consent &amp; request history</h2>
-            <small>Latest 200 entries · India time</small>
+            <small>Account activity across all shops · India time</small>
+            {(offset > 0 || mine.moreHistory) && (
+              <div className="crActions">
+                <button
+                  disabled={!offset}
+                  onClick={() =>
+                    run(undefined, undefined, undefined, offset - 200)
+                  }
+                >
+                  Newer activity
+                </button>
+                <span>Page {offset / 200 + 1}</span>
+                <button
+                  disabled={!mine.moreHistory}
+                  onClick={() =>
+                    run(undefined, undefined, undefined, offset + 200)
+                  }
+                >
+                  Older activity
+                </button>
+              </div>
+            )}
             {mine.history.map((e) => (
               <div className="crRow" key={e.id}>
                 <div>

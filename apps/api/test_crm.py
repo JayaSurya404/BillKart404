@@ -110,6 +110,11 @@ async def exercise():
         with pytest.raises(HTTPException):
             await act("opt_in", **params, consent="visits-v1")
         params["revision"] += 2
+        await act("opt_in", **params, consent="visits-v1")
+        params["revision"] += 1
+        await act("phone", **params, phone="9100000000", consent="visits-v1")
+        params["revision"] += 1
+        assert not (await act("mine"))["profiles"][0]["offers"]
         await act("grievance", **params)
         history = (await act("mine"))["history"]
         case = UUID(next(e["id"] for e in history if e["kind"] == "grievance"))
@@ -124,6 +129,8 @@ async def exercise():
         await switch(other)
         assert not await subscription("trial", plan)
         assert not (await act("mine"))["profiles"]
+        with pytest.raises(HTTPException):
+            await act("access", **params)
         with pytest.raises(HTTPException):
             await act("visit", **visit)
         with pytest.raises(HTTPException):
@@ -144,6 +151,14 @@ async def exercise():
         assert data is not None
         assert data["repeat"] == 1 and data["rows"][0]["suffix"] == "00"
         assert not data["rows"][0]["offers"]
+        for segment, expected in [("first", 0), ("recent", 1), ("repeat", 1)]:
+            result = json.loads(
+                await db.fetchval(
+                    "SELECT identity.crm_v2($1,'list',NULL,0,0,$2)", shop.id, segment
+                )
+            )
+            assert result["matching"] == len(result["rows"]) == expected
+            assert result["profiles"] == 1 and result["caseCount"] == 1
         for hidden in [
             str(customer),
             "9000000000",
@@ -171,9 +186,22 @@ async def exercise():
             async with db.transaction():
                 await db.fetch("SELECT * FROM identity.customers")
         await switch(customer)
-        await act("access", **params)
+        report = await act("access", **params)
+        assert report["profile"]["suffix"] == "00" and not report["profile"]["offers"]
+        assert len(report["profile"]["visits"]) == 2
+        assert report["history"][0]["kind"] == "access"
+        for protected in (
+            str(customer),
+            str(shop.id),
+            p["id"],
+            "9000000000",
+            "9100000000",
+        ):
+            assert protected not in json.dumps(report)
         await act("erase", **params)
         assert not (await act("mine"))["profiles"]
+        with pytest.raises(HTTPException):
+            await act("access", **params)
         with pytest.raises(HTTPException):
             await act("visit", **visit)
         await switch(owner)
