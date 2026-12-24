@@ -6,10 +6,12 @@ import re
 import secrets
 import ssl
 import sys
+import time
 from http.client import HTTPSConnection
 
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
+from websockets.typing import Origin
 
 
 def check_health(host: str, context: ssl.SSLContext) -> None:
@@ -34,24 +36,43 @@ def check_health(host: str, context: ssl.SSLContext) -> None:
             client.close()
 
 
-async def check_socket(host: str, origin: str, context: ssl.SSLContext) -> None:
-    async with connect(
-        "wss://" + host + "/v1/live",
-        ssl=context,
-        origin=origin,
-        proxy=None,
-        open_timeout=25,
-        close_timeout=5,
-    ) as socket:
-        # Use the real ticket length so the API must also check Redis.
-        await socket.send(secrets.token_urlsafe(32))
-        try:
-            await asyncio.wait_for(socket.recv(), 5)
-        except ConnectionClosed as error:
-            if error.rcvd and error.rcvd.code == 1008:
-                return
-            raise RuntimeError("Missing ticket rejection close code") from None
-        raise RuntimeError("Server returned data for invalid ticket")
+async def check_socket(
+    host: str, origin: str, context: ssl.SSLContext, *, open_timeout: float = 25
+) -> None:
+    started = time.monotonic()
+    stage = "opening handshake"
+    try:
+        async with connect(
+            "wss://" + host + "/v1/live",
+            ssl=context,
+            origin=Origin(origin),
+            proxy=None,
+            open_timeout=open_timeout,
+            close_timeout=5,
+        ) as socket:
+            opened = time.monotonic()
+            stage = "ticket send"
+            # Use the real ticket length so the API must also check Redis.
+            async with asyncio.timeout(5):
+                await socket.send(secrets.token_urlsafe(32))
+                stage = "ticket rejection"
+                try:
+                    await socket.recv()
+                except ConnectionClosed as error:
+                    if not error.rcvd or error.rcvd.code != 1008:
+                        raise RuntimeError(
+                            "Missing ticket rejection close code"
+                        ) from None
+                else:
+                    raise RuntimeError("Server returned data for invalid ticket")
+            stage = "connection close"
+    except TimeoutError:
+        elapsed = time.monotonic() - started
+        raise TimeoutError(f"WSS {stage} timed out after {elapsed:.2f}s") from None
+    print(
+        f"WSS handshake {(opened - started) * 1000:.1f} ms, "
+        f"ticket denial and close {(time.monotonic() - opened) * 1000:.1f} ms"
+    )
 
 
 def verify(host: str, origin: str, context: ssl.SSLContext) -> None:

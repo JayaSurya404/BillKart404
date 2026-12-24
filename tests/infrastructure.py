@@ -1,5 +1,6 @@
 """Exercise a disposable local database restore and a loopback TLS container rollback."""
 
+import asyncio
 import json
 import os
 import shutil
@@ -16,8 +17,8 @@ from uuid import uuid4
 from dotenv import dotenv_values
 from websockets.exceptions import InvalidStatus
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "infra"))
-from probe import verify
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from infra.probe import check_socket, verify
 
 
 def run(*args, **kwargs):
@@ -170,6 +171,39 @@ def restore():
             run(*pg, "dropdb", "-U", "billkart", db)
 
 
+async def stalled_upgrade(tmp, context):
+    """Complete real loopback TLS, then withhold the upgrade response."""
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(Path(tmp) / "cert.pem", Path(tmp) / "key.pem")
+    requests = []
+
+    async def stall(reader, writer):
+        try:
+            headers = await reader.readuntil(b"\r\n\r\n")
+            requests.append(b"upgrade: websocket" in headers.lower())
+            await reader.read()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(stall, "127.0.0.1", 0, ssl=tls) as server:
+        port = server.sockets[0].getsockname()[1]
+        try:
+            async with asyncio.timeout(8):
+                await check_socket(
+                    f"127.0.0.1:{port}",
+                    "http://127.0.0.1:3000",
+                    context,
+                    open_timeout=1,
+                )
+        except TimeoutError as error:
+            assert str(error).startswith("WSS opening handshake timed out")
+            assert requests == [True], "Expected exactly one TLS upgrade attempt"
+        else:
+            raise AssertionError("Stalled upgrade passed")
+    print("Stalled TLS upgrade rejected without retry")
+
+
 def container(tmp):
     openssl = shutil.which("openssl") or "C:/Program Files/Git/usr/bin/openssl.exe"
     run(
@@ -193,8 +227,9 @@ def container(tmp):
         stderr=sp.DEVNULL,
     )
     # On Linux run with the test runner UID for the private TLS mount.
-    uid = os.getuid() if hasattr(os, "getuid") else 10001
+    uid = getattr(os, "getuid", lambda: 10001)()
     context = ssl.create_default_context(cafile=str(Path(tmp) / "cert.pem"))
+    asyncio.run(stalled_upgrade(tmp, context))
     cfg = dotenv_values(".env")
     names = ["IDENTITY_PASSWORD", "GATEWAY_PASSWORD", "SHOP_KEY", "REDIS_PASSWORD"]
     env = dict(os.environ, **{n: cfg[n] for n in names})
@@ -286,7 +321,11 @@ def container(tmp):
                 else:
                     raise AssertionError("Probe accepted broken Redis")
             else:
-                verify(host, "http://127.0.0.1:3000", context)
+                # Exercise independent cold connections on both sides of rollback.
+                # Every attempt must pass. A timeout must never turn into a green retry.
+                for attempt in range(1, 6):
+                    print(f"Fresh HTTPS and WSS check {attempt}/5", flush=True)
+                    verify(host, "http://127.0.0.1:3000", context)
                 try:
                     verify(host, "https://wrong.invalid", context)
                 except InvalidStatus as error:

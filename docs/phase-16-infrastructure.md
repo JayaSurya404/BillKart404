@@ -69,3 +69,23 @@ After a successful main push run, use the manual Approved API rollout workflow. 
 The ECS circuit breaker can revert a failed deployment. The workflow also requests the prior revision on a failed readiness check if the candidate is still current. If interrupted, inspect ECS deployment events and current revision first. Restore the last known-good revision through an approved update-service action, wait for services-stable, compare the revision and check readiness, login and queue refresh. Keep prior digests and secret versions available. Use backward-compatible database changes. Never automatically reverse payment data or overwrite a live database.
 
 RDS retains automated backups for 7 days in staging and 30 in production. Test point-in-time restore into a new isolated instance, validate schema, row counts, encryption keys, permissions, receipts and journal reconciliation with outbound integrations disabled. Record actual restore duration and recovery point, verify the rollback endpoint, and obtain explicit approval before cutover. Redis is disposable. Monitor unhealthy targets, target 5xx, free database space and Redis evictions. Staging alert delivery, restore, failover and production readiness remain open.
+
+## WebSocket checks
+
+The first attempts for [Phase 9](https://github.com/JayaSurya404/BillKart404/actions/runs/50993340862/attempts/1) and [Phase 13](https://github.com/JayaSurya404/BillKart404/actions/runs/51303726528/attempts/1) timed out waiting for the synchronous client to receive an opening handshake. The current release probe already uses the asynchronous client. The underlying reason for those two failures is unconfirmed.
+
+The release probe keeps the 25-second opening deadline. Sending the unknown ticket and receiving the required 1008 close now share five seconds. Timings separate opening from ticket denial and close. Timeout messages identify the stage without printing the ticket. A failed attempt still stops verification.
+
+The local and CI drill withholds an upgrade response after a real TLS connection. It requires the opening timeout and a single request. Only this negative check uses a one-second opening deadline. The actual API container must pass five independent HTTPS and WSS checks before the Redis outage and five after rollback. Check for HTTP 403 on the wrong origin and HTTP 503 on broken readiness.
+
+From the worktree with the existing local environment and Docker Desktop running, use PowerShell.
+
+```powershell
+docker compose up -d --wait postgres redis
+docker build -f infra/api.Dockerfile -t billkart-phase16:local .
+$env:WEBSOCKETS_MAX_REDIRECTS='1'
+uv run --frozen python tests/infrastructure.py
+uv run --frozen pyright infra/probe.py tests/infrastructure.py
+```
+
+Three local runs passed all 30 normal handshakes (9.2 to 17.5 ms), the stalled connections and all three rollback checks. These are loopback timings. Staging load balancer and managed recovery checks remain open. To roll back this change, restore the probe and infrastructure test together from 0f40c26 and repeat the drill. No schema or service change is required.
