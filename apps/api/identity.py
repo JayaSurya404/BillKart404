@@ -1,5 +1,6 @@
 import base64
 import json
+import logging
 from uuid import UUID
 
 import httpx2
@@ -7,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.security import HTTPBearer
 from redis.exceptions import RedisError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1")
 bearer = HTTPBearer(auto_error=False)
 
@@ -15,10 +17,16 @@ async def verify(request: Request):
     credentials = await bearer(request)
     if not credentials:
         raise HTTPException(401, "Sign in required")
+
+    def unavailable(reason: str, detail: str = "Identity provider unavailable"):
+        if request.url.path in ("/v1/shops/kitchen", "/v1/shops/socket"):
+            logger.warning("Kitchen authentication unavailable (%s)", reason)
+        return HTTPException(503, detail)
+
     state = request.app.state
     config = state.settings
     if not config.supabase_url or not config.supabase_publishable_key:
-        raise HTTPException(503, "Identity provider unavailable")
+        raise unavailable("configuration")
     try:
         bucket = f"auth:verify:{request.client.host if request.client else 'unknown'}"
         async with state.cache.pipeline(transaction=True) as pipe:
@@ -26,7 +34,7 @@ async def verify(request: Request):
         if counts[0] > 120:
             raise HTTPException(429, "Try again later")
     except RedisError:
-        raise HTTPException(503, "Rate limiter unavailable") from None
+        raise unavailable("rate limiter", "Rate limiter unavailable") from None
     token = credentials.credentials
     try:
         r = await state.http.get(
@@ -36,10 +44,10 @@ async def verify(request: Request):
                 "Authorization": "Bearer " + token,
             },
         )
-    except httpx2.HTTPError:
-        raise HTTPException(503, "Identity provider unavailable") from None
+    except httpx2.HTTPError as exc:
+        raise unavailable(type(exc).__name__) from None
     if r.status_code >= 500 or r.status_code == 429:
-        raise HTTPException(503, "Identity provider unavailable")
+        raise unavailable(f"upstream {r.status_code}")
     if r.status_code != 200:
         raise HTTPException(401, "Invalid session")
     # Only inspect the exact token authenticated online by Supabase above.

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Volume2, VolumeX, ChefHat } from "lucide-react";
 import { Workspace } from "../workspace";
 import "./kitchen.css";
+import { retryDelay } from "./retry";
 import { subscribe } from "../live";
 
 const steps = {
@@ -95,6 +96,8 @@ export default function Kitchen() {
     warn(reason);
   }
   const reload = useRef<() => void>(() => {});
+  const revoke = useRef<() => void>(() => {});
+  const writing = useRef(false);
   useEffect(() => {
     let active = true,
       running = false,
@@ -102,13 +105,53 @@ export default function Kitchen() {
     let previous: Pick<Board, "cursor" | "paid_count"> | undefined;
     let alertUntil = 0;
     let paidNotice = "";
+    let connected = false;
+    let stop: (() => void) | undefined;
+    let timer: number | undefined;
+    let failures = 0;
+    let waiting = false;
+    function schedule(delay: number) {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        waiting = false;
+        void read();
+      }, delay);
+    }
+    function disconnect() {
+      stop?.();
+      stop = undefined;
+      connected = false;
+      setLive(false);
+    }
     function offline() {
       revision.current++;
+      clearTimeout(timer);
+      waiting = again = false;
+      disconnect();
       setFresh(false);
       notice("Connection lost. Waiting for the latest orders…");
     }
+    function deny() {
+      revision.current++;
+      disconnect();
+      previous = undefined;
+      alertUntil = 0;
+      again = false;
+      setFresh(false);
+      setBoard(undefined);
+      notice("Access denied. Check your sign-in and shop role.");
+      schedule(15000);
+    }
+    function wake() {
+      if (!waiting) void read();
+    }
+    function visible() {
+      if (!document.hidden) wake();
+    }
     async function read() {
-      if (!active) return;
+      if (!active || !navigator.onLine || writing.current) return;
+      clearTimeout(timer);
+      waiting = false;
       if (running) {
         again = true;
         return;
@@ -118,7 +161,19 @@ export default function Kitchen() {
       try {
         const next: Board = await api("kitchen", undefined, pages.current);
         if (!active || version !== revision.current) return;
-        if (previous && next.cursor < previous.cursor) return;
+        if (previous && next.cursor < previous.cursor) throw Error("stale");
+        failures = 0;
+        stop ??= subscribe(
+          () => api("socket", {}),
+          wake,
+          (value) => {
+            setLive(value);
+            const lost = connected && !value;
+            connected = value;
+            if (lost) wake();
+          },
+          deny,
+        );
         pages.current = {
           paid: next.lanes.paid.page,
           preparing: next.lanes.preparing.page,
@@ -144,40 +199,48 @@ export default function Kitchen() {
         if (!active || version !== revision.current) return;
         setFresh(false);
         if (e instanceof Error && ["401", "403"].includes(e.message)) {
-          previous = undefined;
-          alertUntil = 0;
-          setBoard(undefined);
-          notice("Access denied. Check your sign-in and shop role.");
-        } else
-          notice("Queue refresh failed. Orders may be out of date. Retrying…");
+          deny();
+          return;
+        }
+        // Socket bursts must not defeat backoff during an outage.
+        again = false;
+        waiting = true;
+        schedule(retryDelay(e, failures++));
+        notice("Queue refresh failed. Orders may be out of date. Retrying…");
       } finally {
         running = false;
         if (again) {
           again = false;
           void read();
+        } else if (active && version === revision.current && !waiting) {
+          schedule(15000);
         }
       }
     }
+    revoke.current = deny;
     reload.current = read;
-    void read();
-    const stop = subscribe(() => api("socket", {}), read, setLive);
-    const poll = window.setInterval(read, 15000);
+    if (navigator.onLine) void read();
+    else offline();
     window.addEventListener("online", read);
     window.addEventListener("offline", offline);
-    document.addEventListener("visibilitychange", read);
+    document.addEventListener("visibilitychange", visible);
     return () => {
       active = false;
-      stop();
-      clearInterval(poll);
+      stop?.();
+      clearTimeout(timer);
       window.removeEventListener("online", read);
       window.removeEventListener("offline", offline);
-      document.removeEventListener("visibilitychange", read);
+      document.removeEventListener("visibilitychange", visible);
       void audio.current?.close();
       audio.current = null;
     };
   }, []);
   async function advance(order: Ticket) {
-    if (!fresh || busy) return;
+    if (!fresh || writing.current || !navigator.onLine) return;
+    let denied = false;
+    writing.current = true;
+    revision.current++;
+    setFresh(false);
     setBusy(true);
     try {
       await api("kitchen", {
@@ -185,15 +248,18 @@ export default function Kitchen() {
         stage: steps[order.stage],
       });
     } catch (e) {
-      notice(
-        e instanceof Error && e.message === "409"
-          ? "Already changed on another screen. Refresh the queue."
-          : "Update failed. Refresh before retrying.",
-      );
+      if (e instanceof Error && ["401", "403"].includes(e.message)) {
+        denied = true;
+        revoke.current();
+      } else
+        notice(
+          e instanceof Error && e.message === "409"
+            ? "Already changed on another screen. Refresh the queue."
+            : "Update unconfirmed. Checking the latest orders…",
+        );
     } finally {
-      revision.current++;
-      setFresh(false);
-      reload.current();
+      writing.current = false;
+      if (!denied) reload.current();
       setBusy(false);
     }
   }

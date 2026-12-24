@@ -158,10 +158,14 @@ async def listen(state):
             async with state.cache.pubsub() as pub:
                 await pub.subscribe(CHANNEL)
                 while True:
-                    msg = await pub.get_message(
-                        ignore_subscribe_messages=True, timeout=0.5
-                    )
-                    if msg and msg["type"] == "message":
+                    msg = await pub.get_message(timeout=0.5)
+                    if msg and msg["type"] == "subscribe":
+                        # Events published while disconnected are not replayed by Redis.
+                        # Wake existing rooms after the subscription is acknowledged.
+                        for listeners in state.listeners.values():
+                            for signal in listeners:
+                                signal.set()
+                    elif msg and msg["type"] == "message":
                         for signal in state.listeners.get(msg["data"].decode(), ()):
                             signal.set()
         except (RedisError, TimeoutError, OSError, UnicodeError):

@@ -8,7 +8,7 @@ Migration 007 allocates a sequential token on the first confirmed cash transitio
 
 GET /v1/shops/kitchen?shop_id={uuid} returns the active paid queue. POST takes reference and stage. Only paid → preparing → ready → collected is accepted. A stale update returns 409. Owners, managers and cashiers can run all steps. Kitchen staff can prepare and mark ready. Membership is enforced in PostgreSQL and transitions are audited. The response excludes customer details, tender and totals.
 
-POST /v1/shops/socket?shop_id={uuid} issues a 30-second single-use ticket. The browser sends it in the first frame to ws://127.0.0.1:8000/v1/live. Sockets renew after four minutes. A transactional PostgreSQL event table drives batched Redis notifications. Clients receive only refresh signals. Current membership is checked before signalling and before each authenticated read. On reconnect and every 15 seconds, the board loads the authoritative active snapshot. Collected orders drop off the board. Migration 018 adds a shop-specific cursor and cumulative paid_count updated in the same transaction as each queue event. A reconnect reloads the current snapshot. The board compares the paid count against the last successful read to catch new payments even after a stage change. A full page load establishes a fresh baseline. The payment field distinguishes cash from test_upi. A pending cancellation wakes the guest without issuing a token.
+POST /v1/shops/socket?shop_id={uuid} issues a 30-second single-use ticket. The browser sends it in the first frame to ws://127.0.0.1:8000/v1/live. Sockets renew after four minutes. A transactional PostgreSQL event table drives batched Redis notifications. Clients receive only refresh signals. Current membership is checked before signalling and before each authenticated read. On reconnect and 15 seconds after a successful refresh, the board loads the authoritative active snapshot. Collected orders drop off the board. Migration 018 adds a shop-specific cursor and cumulative paid_count updated in the same transaction as each queue event. A reconnect reloads the current snapshot. The board compares the paid count against the last successful read to catch new payments even after a stage change. A full page load establishes a fresh baseline. The payment field distinguishes cash from test_upi. A pending cancellation wakes the guest without issuing a token.
 
 POST /v1/public/menu/{code}/watch takes an attempt UUID and requires the original menu session proof for an active QR order. The web proxy supplies the HttpOnly cookie value in a header. Tickets use the same one-time protocol as staff. Redis carries opaque routing identifiers. Guest sockets receive only ping and refresh. Each update reads the protected receipt over HTTP. Guest polling runs every 15 seconds while connected and every six seconds otherwise. Both clients reconnect with jitter and capped backoff, refresh after network restoration and serialize overlapping reads.
 
@@ -37,3 +37,28 @@ On 22 December the same ticket advanced through preparing, ready and collected o
 The owner could not hear the original activation beep. The revised alert uses an 880 Hz note with a sustained half-second before fading. Enable Sound and tap Test sound to repeat the same tone without a new order. The owner confirmed the updated test tone was audible on the Android phone. No new paid order was placed to trigger the revised tone automatically.
 
 The phone used USB forwarding. Wi-Fi outage recovery, automatic paid-order audio, device audio interruptions and production load remain open. For a manual check, enable sound on the merchant screen and use a separate device for an authorized test order. Disconnect the kitchen device, verify stage buttons lock, then confirm payment on a connected counter. Reconnect the kitchen device and compare the token with the receipt. Check for a single audible alert, then advance the order through collection. For rollback restore the kitchen page from 6c39730 and rebuild the web app. Keep all orders and queue events.
+
+## Queue recovery
+
+The first authenticated snapshot starts the socket. The first frame triggers a second snapshot to cover changes during connection. A missed heartbeat starts reconnection without waiting for the old socket to close. Redis subscription acknowledgements wake existing rooms after a listener restart. Merchant access is still checked before signalling.
+
+Stage changes are never automatically resubmitted. The board locks stale controls and retries transient read failures after 1, 2, 4 and 8 seconds with up to half a second of jitter, then every 15 seconds. HTTP 429 delays automatic reads for a minute. HTTP 401 or 403 clears the queue and closes the subscription.
+
+Local checks covered an API 503 with missing identity configuration, a signed-out Chrome connection reset, offline recovery, Redis resubscription, recovery of 16 missed payments and denial of revoked sockets and tickets. The original signed-in Android 503 remains unattributed. If it recurs, compare timestamps with the kitchen proxy and API warnings for configuration, rate limiter, transport or upstream errors. Exclude headers and customer data from reports.
+
+With Docker Desktop running and the existing development environment, run these commands from the worktree in PowerShell.
+
+```powershell
+docker compose up -d --wait postgres redis
+pnpm install --frozen-lockfile
+uv sync --locked
+$env:WA_SEND_ENABLED='false'
+pnpm verify
+$env:LOCAL_SPONSORS='false'
+$env:WA_OFFER_VERIFICATION='false'
+uv run --frozen uvicorn main:app --app-dir apps/api --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+In a second terminal run `pnpm --dir apps/web exec next start -H 127.0.0.1 -p 3000`. In a third run `node tests/kitchen.mjs`, `node tests/operations_pages.mjs`, `node tests/cash.mjs` and `uv run --frozen python tests/live_queue.py`.
+
+Open http://127.0.0.1:3000/shops and select Kitchen in two tabs. Go offline in one, check that controls lock, reconnect and compare both queues. Advance a disposable ticket once and compare stages. For rollback rebuild the web app and restart the API from f7949d2. No migration is needed.

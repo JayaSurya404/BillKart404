@@ -3,6 +3,7 @@ export function subscribe(
   issue: () => Promise<{ ticket: string }>,
   refresh: () => void,
   connected: (value: boolean) => void,
+  denied?: () => void,
 ) {
   let active = true,
     failures = 0;
@@ -11,10 +12,12 @@ export function subscribe(
     watchdog: number | undefined;
   function reconnect() {
     if (!active) return;
+    socket = undefined;
     connected(false);
     clearTimeout(watchdog);
     clearTimeout(retry);
     const delay = Math.min(30000, 2000 * 2 ** Math.min(failures++, 4));
+    if (!active) return;
     retry = window.setTimeout(connect, delay + Math.random() * 1500);
   }
   async function connect() {
@@ -28,20 +31,38 @@ export function subscribe(
         ) + "/v1/live",
       );
       socket = ws;
-      watchdog = window.setTimeout(() => ws.close(), 10000);
+      function timeout() {
+        if (!active || socket !== ws) return;
+        // Closing a half-open mobile connection can take another TCP timeout.
+        reconnect();
+        ws.close();
+      }
+      watchdog = window.setTimeout(timeout, 10000);
       ws.onopen = () => {
-        if (active) ws.send(ticket);
+        if (active && socket === ws) ws.send(ticket);
       };
       ws.onmessage = (e) => {
         if (!active || socket !== ws) return;
         clearTimeout(watchdog);
-        watchdog = window.setTimeout(() => ws.close(), 35000);
+        watchdog = window.setTimeout(timeout, 35000);
         failures = 0;
         connected(true);
         if (e.data === "refresh") refresh();
       };
-      ws.onclose = reconnect;
-    } catch {
+      ws.onclose = () => {
+        if (!active || socket !== ws) return;
+        reconnect();
+      };
+    } catch (error) {
+      if (!active) return;
+      if (
+        denied &&
+        error instanceof Error &&
+        ["401", "403"].includes(error.message)
+      ) {
+        denied();
+        return;
+      }
       reconnect();
     }
   }

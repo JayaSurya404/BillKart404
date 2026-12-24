@@ -103,6 +103,12 @@ async function handle(req: NextRequest) {
       return new Response(null, { status: result.status, headers });
     return NextResponse.json(await result.json(), { headers });
   } catch {
+    if (action === "kitchen" || action === "socket")
+      console.warn(
+        "Kitchen proxy could not complete request",
+        action,
+        post ? "POST" : "GET",
+      );
     return new Response(null, { status: 503, headers });
   }
 }
