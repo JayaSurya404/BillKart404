@@ -325,6 +325,10 @@ async def cash_flow():
         await join(kitchen_invite, kitchen_staff)
         view = await board(db, shop.id)
         assert view["role"] == "kitchen" and len(view["orders"]) == 1
+        for invalid in ((-1, 0, 0), (0, 1000000, 0)):
+            with pytest.raises(HTTPException) as denied:
+                await board(db, shop.id, pages=invalid)
+            assert denied.value.status_code == 422
         assert any(
             x["name"] == "Idli · Mini · 250 g" for x in view["orders"][0]["items"]
         )

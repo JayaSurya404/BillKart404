@@ -89,7 +89,19 @@ class Drawer(Input):
     expected: int = Field(strict=True)
 
 
+PAGE_SIZE = 40
+
+
+class Pages(Input):
+    items: int = Field(default=0, strict=True, ge=0, le=999999)
+    turns: int = Field(default=0, strict=True, ge=0, le=999999)
+    docs: int = Field(default=0, strict=True, ge=0, le=999999)
+    drawer: int = Field(default=0, strict=True, ge=0, le=999999)
+
+
 class View(Input):
+    pages: Pages = Field(default_factory=Pages)
+    query: str = Field(default="", max_length=120, pattern=r"^[^\x00]*$")
     action: Literal["view"]
     day: date | None = Field(default=None, ge=date(2000, 1, 1), le=date(2199, 12, 31))
     number: str | None = Field(default=None, max_length=16)
@@ -146,17 +158,25 @@ async def serial(db, s, series):
     )
 
 
-async def catalog(db, s):
+async def catalog(db, s, ids=None, query="", page=0):
     rows = await db.fetch(
-        """SELECT p.id,coalesce(parent.name||' · ','')||p.name AS name,
+        """WITH listing AS (SELECT p.id,coalesce(parent.name||' · ','')||p.name AS name,
     p.price_paise,p.weight_grams,p.available,p.active AND c.active AND coalesce(parent.active AND parent.available,true) active,
     r.sku,r.barcode,r.hsn,r.rate,coalesce(r.revision,0) revision,coalesce(r.loose,0) loose,
     t.units,coalesce(t.revision,0) stock_rev FROM identity.products p
     JOIN identity.categories c ON c.id=p.category_id AND c.shop_id=p.shop_id
     LEFT JOIN identity.products parent ON parent.shop_id=p.shop_id AND parent.id=p.parent_id
     LEFT JOIN identity.retail r ON r.shop_id=p.shop_id AND r.id=p.id
-    LEFT JOIN identity.stock t ON t.shop_id=p.shop_id AND t.id=p.id WHERE p.shop_id=$1 ORDER BY name,p.id""",
+    LEFT JOIN identity.stock t ON t.shop_id=p.shop_id AND t.id=p.id WHERE p.shop_id=$1
+    AND ($2::uuid[] IS NULL OR p.id=ANY($2)))
+    SELECT * FROM listing WHERE $3::text='' OR strpos(lower(name),lower($3))>0
+      OR strpos(lower(sku),lower($3))>0 OR strpos(barcode,$3)>0
+    ORDER BY coalesce(sku=upper($3) OR barcode=$3,false) DESC,name,id LIMIT $4 OFFSET $5""",
         s,
+        ids,
+        query,
+        PAGE_SIZE + 1,
+        page * PAGE_SIZE,
     )
     return {r["id"]: dict(r) for r in rows}
 
@@ -316,11 +336,15 @@ async def issue(db, s, key, body: Sale | Credit, now):
             s,
             [x.id for x in body.lines],
         )
-        items = await catalog(db, s)
+        items = await catalog(db, s, [x.id for x in body.lines])
         ensure(all(x.id in items for x in body.lines))
         free = {
             r["product"]: r["free"]
-            for r in await db.fetch("SELECT * FROM identity.bill_available($1)", s)
+            for r in await db.fetch(
+                "SELECT * FROM identity.bill_available($1) WHERE product=ANY($2::uuid[])",
+                s,
+                [x.id for x in body.lines],
+            )
         }
         for line in body.lines:
             item = items[line.id]
@@ -408,43 +432,39 @@ async def register(s, body, ctx) -> dict:
             return await document(db, s, key, body.number)
         day = body.day or now.date()
         start = datetime.combine(day, datetime.min.time(), IST)
-        docs = await db.fetch(
-            """SELECT number,original,payment,total,tax FROM identity.bills
-          WHERE shop_id=$1 AND issued>=$2 AND issued<$3 ORDER BY issued DESC""",
-            s,
-            start,
-            start + timedelta(days=1),
-        )
-        turns = await db.fetch(
-            """SELECT number,token,stage,revision,day FROM identity.turns
-          WHERE shop_id=$1 AND stage NOT IN ('done','cancelled') ORDER BY day,token""",
-            s,
-        )
+        end = start + timedelta(days=1)
         closing = json.loads(
             await db.fetchval("SELECT identity.order_closing($1,$2)", s, day)
         )
-        gross = credits = tax = 0
-        for d in docs:
-            sign = -1 if d["original"] else 1
-            if d["original"]:
-                credits += d["total"]
-            else:
-                gross += d["total"]
-            tax += sign * d["tax"]
-            closing[d["payment"]] = closing.get(d["payment"], 0) + sign * d["total"]
-        history = await db.fetch(
-            """SELECT request,seq,kind,recorded,amount,expected FROM identity.drawer_entries
-            WHERE shop_id=$1 AND day=$2 ORDER BY seq DESC""",
+        sums = await db.fetch(
+            """SELECT payment,count(*) AS n,
+            coalesce(sum(total) FILTER (WHERE original IS NULL),0)::bigint AS gross,
+            coalesce(sum(total) FILTER (WHERE original IS NOT NULL),0)::bigint AS credits,
+            sum(CASE WHEN original IS NULL THEN tax ELSE -tax END)::bigint AS tax
+            FROM identity.bills WHERE shop_id=$1 AND issued>=$2 AND issued<$3 GROUP BY payment""",
+            s,
+            start,
+            end,
+        )
+        for row in sums:
+            k = row["payment"]
+            closing[k] = closing.get(k, 0) + row["gross"] - row["credits"]
+        revision, net = await db.fetchrow(
+            """SELECT count(*), coalesce(sum(CASE
+            WHEN kind IN ('float','in') THEN amount WHEN kind='count' THEN 0 ELSE -amount END),0)::bigint
+            FROM identity.drawer_entries WHERE shop_id=$1 AND day=$2""",
             s,
             day,
         )
-        expected = closing.get("cash", 0) + sum(
-            row["amount"] if row["kind"] in ("float", "in") else -row["amount"]
-            for row in history
-            if row["kind"] != "count"
-        )
+        expected = closing.get("cash", 0) + net
         if isinstance(body, Drawer):
-            previous = next((r for r in history if r["request"] == body.request), None)
+            previous = await db.fetchrow(
+                """SELECT seq,kind,amount,expected FROM identity.drawer_entries
+                WHERE shop_id=$1 AND day=$2 AND request=$3""",
+                s,
+                day,
+                body.request,
+            )
             if previous:
                 ensure(
                     (
@@ -458,11 +478,11 @@ async def register(s, body, ctx) -> dict:
                 return {"ok": True}
             ensure(
                 day == now.date()
-                and body.revision == len(history)
+                and body.revision == revision
                 and body.expected == expected
             )
             ensure(body.amount > 0 or body.kind == "count")
-            ensure(body.kind != "float" or not history)
+            ensure(body.kind != "float" or not revision)
             ensure(body.kind not in ("out", "deposit") or body.amount <= expected)
             await db.execute(
                 """INSERT INTO identity.drawer_entries(shop_id,request,day,seq,kind,amount,expected)
@@ -470,7 +490,7 @@ async def register(s, body, ctx) -> dict:
                 s,
                 body.request,
                 day,
-                len(history) + 1,
+                revision + 1,
                 body.kind,
                 body.amount,
                 expected,
@@ -481,19 +501,75 @@ async def register(s, body, ctx) -> dict:
                 f"drawer:{body.kind}:{body.request}",
             )
             return {"ok": True}
+        open_count, serving = await db.fetchrow(
+            """SELECT count(*),coalesce(bool_or(stage='serving'),false)
+            FROM identity.turns WHERE shop_id=$1 AND stage NOT IN ('done','cancelled')""",
+            s,
+        )
+        totals = {
+            "turns": open_count,
+            "docs": sum(r["n"] for r in sums),
+            "drawer": revision,
+        }
+        pages = body.pages.model_dump()
+        for name, total in totals.items():
+            pages[name] = min(pages[name], max(0, total - 1) // PAGE_SIZE)
+        docs = await db.fetch(
+            """SELECT number,original,payment,total,tax FROM identity.bills
+          WHERE shop_id=$1 AND issued>=$2 AND issued<$3 ORDER BY issued DESC,number DESC LIMIT $4 OFFSET $5""",
+            s,
+            start,
+            end,
+            PAGE_SIZE,
+            pages["docs"] * PAGE_SIZE,
+        )
+        turns = await db.fetch(
+            """SELECT number,token,stage,revision,day FROM identity.turns
+          WHERE shop_id=$1 AND stage NOT IN ('done','cancelled') ORDER BY day,token,number LIMIT $2 OFFSET $3""",
+            s,
+            PAGE_SIZE,
+            pages["turns"] * PAGE_SIZE,
+        )
+        history = await db.fetch(
+            """SELECT request,seq,kind,recorded,amount,expected FROM identity.drawer_entries
+            WHERE shop_id=$1 AND day=$2 ORDER BY seq DESC LIMIT $3 OFFSET $4""",
+            s,
+            day,
+            PAGE_SIZE,
+            pages["drawer"] * PAGE_SIZE,
+        )
+        latest = await db.fetchrow(
+            """SELECT kind,amount,expected FROM identity.drawer_entries
+            WHERE shop_id=$1 AND day=$2 ORDER BY seq DESC LIMIT 1""",
+            s,
+            day,
+        )
+        items = list(
+            (await catalog(db, s, query=body.query, page=pages["items"])).values()
+        )
+        if not items and pages["items"]:
+            pages["items"] = 0
+            items = list((await catalog(db, s, query=body.query)).values())
         return {
+            "pages": pages,
+            "size": PAGE_SIZE,
+            "totals": totals,
+            "serving": serving,
+            "query": body.query,
+            "more_items": len(items) > PAGE_SIZE,
             "drawer": {
                 "expected": expected,
                 "today": day == now.date(),
+                "latest": dict(latest) if latest else None,
                 "entries": [dict(row) for row in history],
             },
-            "items": list((await catalog(db, s)).values()),
+            "items": items[:PAGE_SIZE],
             "day": day,
             "docs": [dict(d) for d in docs],
             "turns": [dict(t) for t in turns],
-            "gross": gross,
-            "credits": credits,
-            "tax": tax,
+            "gross": sum(r["gross"] for r in sums),
+            "credits": sum(r["credits"] for r in sums),
+            "tax": sum(r["tax"] for r in sums),
             "closing": closing,
         }
     if isinstance(body, Setup):
@@ -520,7 +596,7 @@ async def register(s, body, ctx) -> dict:
         ensure(ok)
         detail = "setup:" + str(body.id)
     elif isinstance(body, Adjust):
-        row = (await catalog(db, s)).get(body.id)
+        row = (await catalog(db, s, [body.id])).get(body.id)
         ensure(row and row["stock_rev"] == body.revision and body.delta)
         await stock_change(db, s, row, body.delta, body.reason)
         return {"ok": True}

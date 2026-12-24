@@ -262,7 +262,8 @@ async def ready(response: Response):
     db, gateway, cache = await asyncio.gather(
         asyncio.wait_for(
             app.state.identity.fetchval(
-                "SELECT current_user='bk_identity' AND identity.release_ready($1)",
+                "SELECT current_user='bk_identity' AND identity.release_ready($1) "
+                "AND has_function_privilege('identity.kitchen_page(uuid,text,text,integer,integer,integer)', 'EXECUTE')",
                 app.state.settings.environment != "local",
             ),
             timeout=3,

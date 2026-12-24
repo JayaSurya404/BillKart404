@@ -32,12 +32,20 @@ class Action(BaseModel):
     stage: Literal["preparing", "ready", "collected"]
 
 
-async def board(db, shop_id: UUID, action: Action | None = None):
+async def board(
+    db,
+    shop_id: UUID,
+    action: Action | None = None,
+    pages: tuple[int, int, int] = (0, 0, 0),
+):
+    if not all(0 <= page <= 999999 for page in pages):
+        raise HTTPException(422, "Invalid kitchen page")
     data = await db.fetchval(
-        "SELECT identity.kitchen($1,$2,$3)",
+        "SELECT identity.kitchen_page($1,$2,$3,$4,$5,$6)",
         shop_id,
         action.reference if action else None,
         action.stage if action else None,
+        *pages,
     )
     if not data:
         raise HTTPException(403, "Shop access required")
@@ -48,8 +56,10 @@ async def board(db, shop_id: UUID, action: Action | None = None):
 
 
 @router.get("/v1/shops/kitchen")
-async def kitchen(shop_id: UUID, ctx=shop_context):
-    return await board(ctx[0], shop_id)
+async def kitchen(
+    shop_id: UUID, paid: int = 0, preparing: int = 0, ready: int = 0, ctx=shop_context
+):
+    return await board(ctx[0], shop_id, pages=(paid, preparing, ready))
 
 
 @router.post("/v1/shops/kitchen")

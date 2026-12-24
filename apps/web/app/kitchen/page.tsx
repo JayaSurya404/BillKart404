@@ -28,17 +28,29 @@ type Ticket = {
   received: string;
   items: { name: string; category: string; quantity: number }[];
 };
+type Pages = Record<Ticket["stage"], number>;
 type Board = {
+  size: number;
+  lanes: Record<Ticket["stage"], { page: number; total: number }>;
   cursor: number;
   paid_count: number;
   shop: string;
   role: string;
   orders: Ticket[];
 };
-async function api(action: string, body?: object) {
+async function api(action: string, body?: object, pages?: Pages) {
   const id = new URLSearchParams(location.search).get("shop") ?? "";
   const r = await fetch(
-    "/merchant?action=" + action + "&shop=" + encodeURIComponent(id),
+    "/merchant?action=" +
+      action +
+      "&shop=" +
+      encodeURIComponent(id) +
+      (pages
+        ? "&" +
+          new URLSearchParams(
+            Object.entries(pages).map(([k, v]) => [k, String(v)]),
+          ).toString()
+        : ""),
     {
       method: body ? "POST" : "GET",
       headers: { "Content-Type": "application/json" },
@@ -70,6 +82,7 @@ export default function Kitchen() {
   const [sound, setSound] = useState(false);
   const [soundWarning, warn] = useState("");
   const [fresh, setFresh] = useState(false);
+  const pages = useRef<Pages>({ paid: 0, preparing: 0, ready: 0 });
   const revision = useRef(0);
   const [message, notice] = useState("Loading orders…");
   const [busy, setBusy] = useState(false);
@@ -103,9 +116,14 @@ export default function Kitchen() {
       running = true;
       const version = revision.current;
       try {
-        const next: Board = await api("kitchen");
+        const next: Board = await api("kitchen", undefined, pages.current);
         if (!active || version !== revision.current) return;
         if (previous && next.cursor < previous.cursor) return;
+        pages.current = {
+          paid: next.lanes.paid.page,
+          preparing: next.lanes.preparing.page,
+          ready: next.lanes.ready.page,
+        };
         setFresh(true);
         const count = previous ? next.paid_count - previous.paid_count : 0;
         if (count > 0 && audio.current?.state === "running") {
@@ -123,7 +141,7 @@ export default function Kitchen() {
         previous = { cursor: next.cursor, paid_count: next.paid_count };
         setBoard(next);
       } catch (e) {
-        if (!active) return;
+        if (!active || version !== revision.current) return;
         setFresh(false);
         if (e instanceof Error && ["401", "403"].includes(e.message)) {
           previous = undefined;
@@ -221,7 +239,13 @@ export default function Kitchen() {
             <div>
               <small>
                 {board?.shop}
-                {board && " · " + board.orders.length + " active"}
+                {board &&
+                  " · " +
+                    Object.values(board.lanes).reduce(
+                      (total, lane) => total + lane.total,
+                      0,
+                    ) +
+                    " active"}
               </small>
               <h1>Kitchen queue</h1>
             </div>
@@ -242,12 +266,46 @@ export default function Kitchen() {
           {board && (
             <div className="lanes">
               {(Object.keys(steps) as Ticket["stage"][]).map((stage) => {
+                const { page, total } = board.lanes[stage];
+                function move(delta: number) {
+                  pages.current = { ...pages.current, [stage]: page + delta };
+                  revision.current++;
+                  setFresh(false);
+                  reload.current();
+                }
                 const orders = board.orders.filter((o) => o.stage === stage);
                 return (
                   <section key={stage}>
                     <h2>
-                      {titles[stage]} <span>{orders.length}</span>
+                      {titles[stage]} <span>{total}</span>
                     </h2>
+                    {total > board.size && (
+                      <div
+                        className="queueTools"
+                        role="group"
+                        aria-label={titles[stage] + " pages"}
+                      >
+                        <button
+                          disabled={busy || !fresh || page === 0}
+                          onClick={() => move(-1)}
+                          aria-label={"Previous " + titles[stage] + " page"}
+                        >
+                          Prev
+                        </button>
+                        <span aria-live="polite">
+                          {page + 1} / {Math.ceil(total / board.size)}
+                        </span>
+                        <button
+                          disabled={
+                            busy || !fresh || (page + 1) * board.size >= total
+                          }
+                          onClick={() => move(1)}
+                          aria-label={"Next " + titles[stage] + " page"}
+                        >
+                          Next
+                        </button>
+                      </div>
+                    )}
                     {!orders.length && (
                       <div className="noTickets">
                         <ChefHat />

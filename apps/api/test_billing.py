@@ -23,6 +23,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import HTTPException
 from main import Settings
 from menu import Category, save_menu
+from pydantic import ValidationError
 from shops import save
 from test_menu import dish
 from test_shops import profile
@@ -294,6 +295,120 @@ async def exercise():
                         uuid4(),
                         offset,
                     )
+        before = await run(view)
+        # Issue real local bills for products beyond the first page.
+        for i in range(42):
+            product = dish(cat.id)
+            product.name = f"Tea {i:02}"
+            await save_menu(shop.id, product, ctx)
+            order = Sale(
+                action="sale",
+                request=uuid4(),
+                payment="cash",
+                service=True,
+                lines=[Line(id=product.id, qty=1)],
+            )
+            order.confirm = (await run(order))["quote"]
+            await run(order)
+            await run(
+                Drawer(
+                    action="drawer",
+                    day=state["day"],
+                    revision=i + 5,
+                    request=uuid4(),
+                    kind="in",
+                    amount=1,
+                    expected=5500 + (i + 1) * 2550 + i,
+                )
+            )
+        first = await run(view)
+        second = await run(
+            View.model_validate(
+                {
+                    "action": "view",
+                    "pages": {"items": 1, "docs": 1, "turns": 1, "drawer": 1},
+                }
+            )
+        )
+        assert first["more_items"] and not second["more_items"]
+        assert (
+            first["totals"]
+            == second["totals"]
+            == {"docs": len(before["docs"]) + 42, "turns": 42, "drawer": 47}
+        )
+        assert first["drawer"]["latest"] == second["drawer"]["latest"]
+        assert second["drawer"]["expected"] == 5500 + 42 * 2551
+        assert (
+            first["closing"]
+            == second["closing"]
+            == {"cash": 42 * 2550, "external_upi": 0}
+        )
+        assert first["gross"] == second["gross"] == 42 * 2550 + before["gross"]
+        for group, key, total in [
+            ("items", "id", 43),
+            ("docs", "number", len(before["docs"]) + 42),
+            ("turns", "number", 42),
+        ]:
+            assert len(first[group]) == 40
+            assert len({r[key] for r in first[group] + second[group]}) == total
+        assert len(second["drawer"]["entries"]) == 7
+        assert first["tax"] == second["tax"]
+        assert first["drawer"]["expected"] == second["drawer"]["expected"]
+        assert (
+            first["drawer"]["entries"][-1]["seq"]
+            == second["drawer"]["entries"][0]["seq"] + 1
+        )
+        # A retry outside the visible history must not append another movement.
+        oldest = second["drawer"]["entries"][-1]
+        retry = Drawer(
+            action="drawer",
+            day=first["day"],
+            revision=oldest["seq"] - 1,
+            request=oldest["request"],
+            kind=oldest["kind"],
+            amount=oldest["amount"],
+            expected=oldest["expected"],
+        )
+        assert (await run(retry))["ok"]
+        assert (await run(view))["totals"]["drawer"] == 47
+        assert (await run(View(action="view", query="tea 41")))["items"] == second[
+            "items"
+        ][-1:]
+        assert (await run(View(action="view", query="00123")))["items"][0][
+            "id"
+        ] == item.id
+        assert (await run(View(action="view", query="%")))["items"] == []
+        assert second["credits"] == first["credits"] == before["credits"]
+        assert await run(original) == bill
+        # Validate one sale across catalogue pages without posting another payment.
+        cross_page = Sale(
+            action="sale",
+            request=uuid4(),
+            payment="cash",
+            service=False,
+            lines=[
+                Line(id=first["items"][-1]["id"], qty=1),
+                Line(id=second["items"][-1]["id"], qty=1),
+            ],
+        )
+        assert (await run(cross_page))["total"] == 5100
+        ticket = second["turns"][-1]
+        await run(
+            Turn(
+                action="turn",
+                number=ticket["number"],
+                stage="serving",
+                revision=ticket["revision"],
+            )
+        )
+        assert (await run(view))["serving"]
+        assert (await run(View(action="view", query="id")))["items"][0]["id"] == item.id
+        stale = await run(
+            View.model_validate(
+                {"action": "view", "pages": {"items": 999999, "docs": 999999}}
+            )
+        )
+        assert stale["pages"]["items"] == 0 and stale["pages"]["docs"] == 1
         with pytest.raises(asyncpg.InsufficientPrivilegeError):
             async with db.transaction():
                 await db.execute("DELETE FROM identity.bills")
@@ -303,9 +418,20 @@ async def exercise():
         )
         with pytest.raises(HTTPException):
             await run(original)
+        with pytest.raises(HTTPException):
+            await run(View(action="view", query="tea 41"))
     finally:
         await tx.rollback()
         await db.close()
+
+
+def test_register_page_bounds():
+    for value in (-1, 1000000, True, 1.5, "2"):
+        with pytest.raises(ValidationError):
+            View.model_validate({"action": "view", "pages": {"docs": value}})
+    for term in ("x" * 121, "bad\x00query"):
+        with pytest.raises(ValidationError):
+            View(action="view", query=term)
 
 
 def test_register():

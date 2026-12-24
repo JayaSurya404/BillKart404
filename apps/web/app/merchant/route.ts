@@ -62,6 +62,15 @@ async function handle(req: NextRequest) {
     const offset = req.nextUrl.searchParams.get("offset") ?? "0";
     if (action === "finance" && !/^\d{1,9}$/.test(offset))
       return new Response(null, { status: 400, headers });
+    const lanes = new URLSearchParams();
+    if (action === "kitchen" && !post) {
+      for (const stage of ["paid", "preparing", "ready"]) {
+        const page = req.nextUrl.searchParams.get(stage) ?? "0";
+        if (!/^\d{1,6}$/.test(page))
+          return new Response(null, { status: 400, headers });
+        lanes.set(stage, page);
+      }
+    }
     const result = await fetch(
       api +
         "/v1/shops" +
@@ -70,7 +79,11 @@ async function handle(req: NextRequest) {
             action +
             "?shop_id=" +
             shop +
-            (action === "finance" ? "&offset=" + offset : "")
+            (action === "finance"
+              ? "&offset=" + offset
+              : lanes.size
+                ? "&" + lanes.toString()
+                : "")
           : action
             ? "/" + action
             : ""),

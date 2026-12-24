@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Workspace } from "../workspace";
 import { Printer, ReceiptText, Plus } from "lucide-react";
 import "./billing.css";
@@ -23,7 +23,14 @@ type Product = {
   revision: number;
   stock_rev: number;
 };
+type Pages = Record<"items" | "docs" | "turns" | "drawer", number>;
 type Register = {
+  pages: Pages;
+  size: number;
+  totals: Omit<Pages, "items">;
+  serving: boolean;
+  query: string;
+  more_items: boolean;
   items: Product[];
   turns: {
     number: string;
@@ -38,6 +45,7 @@ type Register = {
   drawer: {
     expected: number;
     today: boolean;
+    latest: { kind: string; amount: number; expected: number } | null;
     entries: {
       request: string;
       seq: number;
@@ -236,14 +244,14 @@ function DrawerPanel({
   update: (body: object) => void;
 }) {
   const { entries, expected, today } = data.drawer;
-  const [kind, select] = useState(entries.length ? "count" : "float");
+  const [kind, select] = useState(data.totals.drawer ? "count" : "float");
   const [value, enter] = useState("");
   const [whole, part = ""] = value.split(".");
   const paise = /^\d{1,9}(?:\.\d{1,2})?$/.test(value)
     ? Number(whole) * 100 + Number(part.padEnd(2, "0"))
     : -1;
   const count = kind === "count";
-  const last = entries[0];
+  const last = data.drawer.latest;
   const valid =
     paise >= (count ? 0 : 1) &&
     (!["out", "deposit"].includes(kind) || paise <= expected);
@@ -287,7 +295,7 @@ function DrawerPanel({
               day: data.day,
               request: crypto.randomUUID(),
               amount: paise,
-              revision: entries.length,
+              revision: data.totals.drawer,
               expected,
             });
           }}
@@ -302,7 +310,7 @@ function DrawerPanel({
               }}
             >
               {Object.entries(movement)
-                .filter(([key]) => key !== "float" || !entries.length)
+                .filter(([key]) => key !== "float" || !data.totals.drawer)
                 .map(([key, label]) => (
                   <option key={key} value={key}>
                     {label}
@@ -357,11 +365,19 @@ export default function Billing() {
     [tab, show] = useState("New bill"),
     [query, search] = useState(""),
     [selected, choose] = useState(""),
-    [cart, lines] = useState<Line[]>([]),
+    [cart, lines] = useState<(Line & { product: Product })[]>([]),
     [method, pay] = useState("cash"),
     [service, queue] = useState(false),
     [bill, display] = useState<Bill>(),
     [request, identify] = useState("");
+  const scanner = useRef<HTMLInputElement>(null);
+  const restoreScanFocus = useRef(false);
+  useEffect(() => {
+    if (!busy && restoreScanFocus.current) {
+      restoreScanFocus.current = false;
+      scanner.current?.focus();
+    }
+  }, [busy]);
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     wait(true);
@@ -378,8 +394,45 @@ export default function Billing() {
       wait(false);
     }
   }
-  async function load(day?: string) {
-    set(await call<Register>({ action: "view", day }));
+  async function load(
+    day?: string,
+    pages = data?.pages,
+    term = data?.query ?? "",
+  ) {
+    const result = await call<Register>({
+      action: "view",
+      day,
+      pages,
+      query: term,
+    });
+    set(result);
+    return result;
+  }
+  function pager(group: keyof Pages, label: string) {
+    if (!data) return null;
+    const current = data.pages[group];
+    const total = group === "items" ? null : data.totals[group];
+    const more =
+      total === null ? data.more_items : (current + 1) * data.size < total;
+    if (!current && !more) return null;
+    const move = (delta: number) =>
+      perform(async () => {
+        await load(data.day, { ...data.pages, [group]: current + delta });
+      });
+    return (
+      <div className="actions" role="group" aria-label={label + " pages"}>
+        <button type="button" disabled={!current} onClick={() => move(-1)}>
+          Previous
+        </button>
+        <span aria-live="polite">
+          {label} · Page {current + 1}
+          {total !== null && " of " + Math.ceil(total / data.size)}
+        </span>
+        <button type="button" disabled={!more} onClick={() => move(1)}>
+          Next
+        </button>
+      </div>
+    );
   }
   useEffect(() => {
     let active = true;
@@ -411,13 +464,69 @@ export default function Billing() {
         v?.toLowerCase().includes(query.trim().toLowerCase()),
       ),
   );
+  function lookup(term: string, scan = false) {
+    if (!data) return;
+    void perform(async () => {
+      const result = await load(
+        data.day,
+        { ...data.pages, items: 0 },
+        term.trim(),
+      );
+      if (scan && term.trim()) {
+        const match = scanMatch(result.items, term);
+        if (match) add(match);
+        else tell("Choose a matching product below.");
+      }
+    });
+  }
+  const catalogue = data && (
+    <>
+      <div className="actions">
+        <input
+          ref={scanner}
+          aria-label="Search catalogue"
+          placeholder="Name, SKU or scanned barcode"
+          maxLength={120}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              restoreScanFocus.current = true;
+              lookup(query, tab === "New bill");
+            }
+          }}
+        />
+        <button type="button" onClick={() => lookup(query)}>
+          Search
+        </button>
+        {(query || data.query) && (
+          <button
+            type="button"
+            onClick={() => {
+              search("");
+              lookup("");
+            }}
+          >
+            Clear
+          </button>
+        )}
+      </div>
+      {query.trim() && query.trim() !== data.query ? (
+        <small>Press Search to check all pages.</small>
+      ) : (
+        data.query && <small>Showing results for “{data.query}”</small>
+      )}
+      {pager("items", "Catalogue")}
+    </>
+  );
   function add(p: Product) {
     lines(
       cart.some((l) => l.id === p.id)
         ? cart.map((l) =>
             l.id === p.id ? { ...l, qty: l.qty + (p.weight_grams || 1) } : l,
           )
-        : [...cart, { id: p.id, qty: p.weight_grams || 1 }],
+        : [...cart, { id: p.id, qty: p.weight_grams || 1, product: p }],
     );
     search("");
   }
@@ -430,7 +539,7 @@ export default function Billing() {
         request: id,
         payment: method,
         service,
-        lines: cart,
+        lines: cart.map(({ id, qty }) => ({ id, qty })),
         confirm,
       });
       display(b);
@@ -450,7 +559,11 @@ export default function Billing() {
           <h1>Billing &amp; services</h1>
           <button
             disabled={busy}
-            onClick={() => perform(() => load(data?.day))}
+            onClick={() =>
+              perform(async () => {
+                await load(data?.day);
+              })
+            }
           >
             Refresh
           </button>
@@ -514,22 +627,12 @@ export default function Billing() {
               <div className="split">
                 <section>
                   <h2>Find a product or service</h2>
-                  <input
-                    aria-label="Search catalogue"
-                    placeholder="Name, SKU or scanned barcode"
-                    value={query}
-                    onChange={(e) => search(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && query) {
-                        e.preventDefault();
-                        const match = scanMatch(items, query);
-                        if (match) add(match);
-                        else tell("Choose a matching product below.");
-                      }
-                    }}
-                  />
+                  {catalogue}
                   {!found.length && (
-                    <p>No available matches. Check the shop catalogue.</p>
+                    <p>
+                      No available items on this page. Try another page or
+                      search.
+                    </p>
                   )}
                   {found.map((p) => (
                     <button key={p.id} className="pick" onClick={() => add(p)}>
@@ -553,7 +656,7 @@ export default function Billing() {
                   </small>
                   {!cart.length && <p>Select an item to start.</p>}
                   {cart.map((l) => {
-                    const p = items.find((p) => p.id === l.id);
+                    const p = items.find((p) => p.id === l.id) ?? l.product;
                     return (
                       <div className="billRow" key={l.id}>
                         <label>
@@ -623,6 +726,8 @@ export default function Billing() {
               </div>
             ) : tab === "Stock & codes" ? (
               <>
+                {catalogue}
+                {!items.length && <p>No matching items.</p>}
                 <label>
                   Catalogue item
                   <select
@@ -757,7 +862,8 @@ export default function Billing() {
               </>
             ) : tab === "Service queue" ? (
               <section>
-                <h2>Service queue · {data.turns.length} open</h2>
+                <h2>Service queue · {data.totals.turns} open</h2>
+                {pager("turns", "Service queue")}
                 {!data.turns.length && (
                   <p>Add a service token when recording a bill.</p>
                 )}
@@ -780,10 +886,7 @@ export default function Billing() {
                       ).map((stage) => (
                         <button
                           key={stage}
-                          disabled={
-                            stage === "serving" &&
-                            data.turns.some((x) => x.stage === "serving")
-                          }
+                          disabled={stage === "serving" && data.serving}
                           onClick={() =>
                             update({
                               action: "turn",
@@ -819,7 +922,14 @@ export default function Billing() {
                     value={data.day}
                     onChange={(e) => {
                       const day = e.target.value;
-                      if (day) void perform(() => load(day));
+                      if (day)
+                        void perform(async () => {
+                          await load(day, {
+                            ...data.pages,
+                            docs: 0,
+                            drawer: 0,
+                          });
+                        });
                     }}
                   />
                   <button onClick={() => window.print()}>
@@ -833,11 +943,22 @@ export default function Billing() {
                     <b>{money(data.closing[k] ?? 0)}</b>
                   </div>
                 ))}
+                {(data.totals.docs > data.size ||
+                  data.totals.drawer > data.size) && (
+                  <p>
+                    Totals cover the full day. Printing includes only the
+                    displayed entries. Documents page {data.pages.docs + 1} of{" "}
+                    {Math.max(1, Math.ceil(data.totals.docs / data.size))} ·
+                    Drawer page {data.pages.drawer + 1} of{" "}
+                    {Math.max(1, Math.ceil(data.totals.drawer / data.size))}
+                  </p>
+                )}
+                {pager("drawer", "Drawer entries")}
                 <DrawerPanel
                   key={
                     data.day +
                     ":" +
-                    data.drawer.entries.length +
+                    data.totals.drawer +
                     ":" +
                     data.drawer.expected
                   }
@@ -845,7 +966,8 @@ export default function Billing() {
                   busy={busy}
                   update={update}
                 />
-                <h3>Billing register</h3>
+                <h3>Billing register · {data.totals.docs} documents</h3>
+                {pager("docs", "Documents")}
                 <p>
                   Gross {money(data.gross)} · Credits {money(data.credits)} ·
                   Net {money(data.gross - data.credits)} · Included GST after
