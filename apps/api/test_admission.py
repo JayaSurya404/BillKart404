@@ -40,3 +40,22 @@ def test_request_limits_and_independent_lanes():
         assert client.get("/health/live").status_code == 404
         assert client.get("/v1/shops").status_code == 404
         assert admission.public.active == 0
+
+
+def test_rollback_probe_burst_does_not_depend_on_elapsed_time(monkeypatch):
+    monkeypatch.setattr("admission.monotonic", lambda: 1.0)
+    app = FastAPI()
+
+    @app.get("/health/live")
+    @app.get("/health/ready")
+    async def probe():
+        return {"ok": True}
+
+    with TestClient(Admission(app)) as client:
+        assert client.get("/health/ready").status_code == 200
+        for _ in range(6):
+            assert client.get("/health/live").status_code == 200
+            assert client.get("/health/ready").status_code == 200
+        assert client.get("/health/ready").status_code == 200
+        assert client.get("/health/ready").status_code == 429
+        assert client.get("/health/live").status_code == 200

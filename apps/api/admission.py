@@ -32,7 +32,10 @@ class Admission:
     def __init__(self, app: ASGIApp):
         self.app = app
         # Fixed buckets, never allocate a new counter per untrusted URL.
-        self.probes = Budget(12, 3, 3)
+        # Startup readiness plus six live/ready pairs can arrive in one burst.
+        # Separate liveness from the database-backed readiness check.
+        self.live = Budget(8, 1, 1)
+        self.ready = Budget(8, 2, 2)
         self.public = Budget(48, 15, 12)
         self.upload = Budget(4, 1, 2)
         self.merchant = Budget(36, 10, 12)
@@ -44,8 +47,10 @@ class Admission:
         path = scope["path"]
         if scope["type"] == "websocket":
             return self.sockets
-        if path in ("/health/live", "/health/ready"):
-            return self.probes
+        if path == "/health/live":
+            return self.live
+        if path == "/health/ready":
+            return self.ready
         if path in ("/v1/gateway/webhook", "/v1/whatsapp/webhook"):
             return self.events
         if path == "/v1/shops/photo" and scope["method"] == "POST":
