@@ -1,4 +1,6 @@
+import { backend, throttle } from "../../server/traffic";
 import { api, back, client, origin, privateHeaders } from "../client";
+import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 type Context = { params: Promise<{ action: string }> };
 const fail = () => back("/login?status=failed");
@@ -6,6 +8,10 @@ export async function POST(req: NextRequest, { params }: Context) {
   if (req.headers.get("origin") !== origin)
     return new Response(null, { status: 403 });
   const { action } = await params;
+  if (Number(req.headers.get("content-length")) > 4096)
+    return new Response(null, { status: 413, headers: privateHeaders });
+  const limited = throttle(req, action === "email" ? "email" : "auth");
+  if (limited) return limited;
   const entry =
     (action === "google" || action === "email") &&
     req.nextUrl.searchParams.get("flow") === "signup"
@@ -53,6 +59,15 @@ export async function POST(req: NextRequest, { params }: Context) {
       const { error } = await auth.signOut({ scope: "local" });
       return error ? fail() : back("/login?status=signed-out");
     }
+    if (
+      origin === "https://billkart404-test.vercel.app" &&
+      (action === "google" || action === "email")
+    )
+      (await cookies()).set("__Host-bk-native", "", {
+        secure: true,
+        path: "/",
+        maxAge: 0,
+      });
     const redirectTo = origin + "/auth/callback";
     if (action === "google") {
       const { data, error } = await auth.signInWithOAuth({
@@ -89,6 +104,67 @@ export async function GET(req: NextRequest, { params }: Context) {
   const supabase = await client();
   if (!supabase) return back("/login?status=unavailable");
   try {
+    const limited = throttle(req, "auth");
+    if (limited) return limited;
+    const testApp = origin === "https://billkart404-test.vercel.app";
+    const marker = "__Host-bk-native";
+    if (testApp && action === "android") {
+      const challenge = req.nextUrl.searchParams.get("challenge") ?? "";
+      if (!/^[A-Za-z0-9_-]{43}$/.test(challenge))
+        return new Response(null, { status: 400, headers: privateHeaders });
+      const url = new URL(
+        "/auth/v1/authorize",
+        process.env.NEXT_PUBLIC_SUPABASE_URL,
+      );
+      url.search = new URLSearchParams({
+        provider: "google",
+        redirect_to: origin + "/auth/callback",
+        code_challenge: challenge,
+        code_challenge_method: "s256",
+      }).toString();
+      const response = NextResponse.redirect(url, {
+        status: 303,
+        headers: privateHeaders,
+      });
+      response.cookies.set(marker, "1", {
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 600,
+      });
+      return response;
+    }
+    if (
+      testApp &&
+      action === "callback" &&
+      req.cookies.get(marker)?.value === "1"
+    ) {
+      (await cookies()).set(marker, "", { secure: true, path: "/", maxAge: 0 });
+      const code = req.nextUrl.searchParams.get("code") ?? "";
+      if (!/^[A-Za-z0-9_-]{20,200}$/.test(code)) return fail();
+      // The Android process holds the verifier. Never put a session token in a link.
+      const link =
+        "intent://login/finish?code=" +
+        code +
+        "#Intent;scheme=billkartnative;package=in.billkart.merchant.nativeapp;end";
+      return new Response(
+        `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>BillKart</title><body style="font:18px system-ui;padding:10%;background:#f4faf7;color:#103b32">
+        <h1>BillKart</h1><p>Finish signing in on this phone.</p>
+        <a style="display:inline-block;background:#006950;color:white;padding:16px;border-radius:14px" href="${link}">Open BillKart</a>
+        </body></html>`,
+        {
+          headers: {
+            ...privateHeaders,
+            "Content-Type": "text/html; charset=utf-8",
+            "Content-Security-Policy":
+              "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+            "X-Content-Type-Options": "nosniff",
+          },
+        },
+      );
+    }
     if (action === "callback") {
       const code = req.nextUrl.searchParams.get("code");
       if (!code) return fail();
@@ -103,13 +179,14 @@ export async function GET(req: NextRequest, { params }: Context) {
     } = await supabase.auth.getSession();
     if (!session)
       return NextResponse.json(null, { status: 401, headers: privateHeaders });
-    const result = await fetch(
+    const result = await backend(
       api + (action === "admin" ? "/v1/admin/me" : "/v1/me"),
       {
         headers: { Authorization: "Bearer " + session.access_token },
         cache: "no-store",
-        signal: AbortSignal.timeout(10000),
       },
+      req.signal,
+      10000,
     );
     return NextResponse.json(result.ok ? await result.json() : null, {
       status: result.status,
@@ -121,3 +198,5 @@ export async function GET(req: NextRequest, { params }: Context) {
       : NextResponse.json(null, { status: 503, headers: privateHeaders });
   }
 }
+
+export const maxDuration = 90;

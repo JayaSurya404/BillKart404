@@ -57,7 +57,7 @@ async function api(action: string, body?: object, pages?: Pages) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(body ? 15000 : 75000),
     },
   );
   if (!r.ok) throw Error(String(r.status));

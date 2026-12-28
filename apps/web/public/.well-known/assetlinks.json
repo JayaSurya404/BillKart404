@@ -1,0 +1,26 @@
+[
+  {
+    "target": {
+      "package_name": "in.billkart.merchant.hostedtest",
+      "sha256_cert_fingerprints": [
+        "F4:18:8A:49:DE:37:9F:C3:9D:6C:A9:C0:FC:C8:E2:F6:54:47:E1:06:1F:F6:24:D8:4B:E8:DD:FC:D3:A0:04:D8"
+      ],
+      "namespace": "android_app"
+    },
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ]
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "package_name": "in.billkart.merchant.nativeapp",
+      "sha256_cert_fingerprints": [
+        "F4:18:8A:49:DE:37:9F:C3:9D:6C:A9:C0:FC:C8:E2:F6:54:47:E1:06:1F:F6:24:D8:4B:E8:DD:FC:D3:A0:04:D8"
+      ],
+      "namespace": "android_app"
+    }
+  }
+]

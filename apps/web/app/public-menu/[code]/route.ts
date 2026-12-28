@@ -1,3 +1,4 @@
+import { backend, throttle } from "../../server/traffic";
 import { NextRequest, NextResponse } from "next/server";
 import { api, origin } from "../../auth/client";
 
@@ -36,12 +37,14 @@ async function handle(
       session !== cookie
     )
       return new Response(null, { status: 403, headers });
+    const limited = throttle(req, image ? "images" : "menu");
+    if (limited) return limited;
     if (post && Number(req.headers.get("content-length")) > 20480)
       return new Response(null, { status: 413, headers });
     const body = post ? await req.text() : undefined;
     if (body && body.length > 20480)
       return new Response(null, { status: 413, headers });
-    const result = await fetch(
+    const result = await backend(
       post && action === "confirm"
         ? api + "/v1/gateway/confirm"
         : api +
@@ -67,8 +70,9 @@ async function handle(
         },
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(5500),
       },
+      req.signal,
+      5500,
     );
     if (image)
       return new Response(result.ok ? result.body : null, {
@@ -98,3 +102,5 @@ async function handle(
   }
 }
 export { handle as GET, handle as POST };
+
+export const maxDuration = 90;

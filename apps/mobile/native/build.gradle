@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' version '8.13.1' }
+
+android {
+    namespace 'in.billkart.merchant.nativeapp'
+    buildFeatures { buildConfig = true }
+    compileSdk 36
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    defaultConfig {
+        applicationId 'in.billkart.merchant.nativeapp'
+        ['SUPABASE_URL','SUPABASE_PUBLISHABLE_KEY'].each { key ->
+            def value = System.getenv(key)
+            if (!(value ==~ (key == 'SUPABASE_URL' ? /https:\/\/[a-z0-9]+\.supabase\.co/ : /sb_publishable_[A-Za-z0-9_-]+/))) {
+                throw new GradleException("Missing public setting " + key)
+            }
+            buildConfigField 'String', key, '"' + value + '"'
+        }
+        minSdk 24
+        targetSdk 36
+        versionCode 4
+        versionName '1.3.0'
+    }
+    sourceSets.main.res.srcDir layout.buildDirectory.dir('merchantIcons')
+}
+
+tasks.register('copyMerchantIcons', Sync) {
+    from '../android/app/src/main/res'
+    include 'drawable/receipt.xml', 'values/ic_launcher_background.xml'
+    into layout.buildDirectory.dir('merchantIcons')
+}
+preBuild.dependsOn copyMerchantIcons
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    implementation 'androidx.core:core-splashscreen:1.2.0'
+    implementation 'androidx.activity:activity:1.11.0'
+    implementation 'com.google.zxing:core:3.5.3'
+}

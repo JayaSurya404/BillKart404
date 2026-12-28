@@ -63,12 +63,14 @@ export function GuestMenu({
   const [query, search] = useState("");
   const [category, select] = useState("");
   const [error, setError] = useState<"limit" | "missing" | "error">();
+  const [slowTick, setSlowTick] = useState(-1);
   const [tick, refresh] = useState(0);
   const locale = lang ?? (menu?.language === "Tamil" ? "ta" : "en");
   const ta = locale === "ta";
   const t = labels[locale];
   useEffect(() => {
     let active = true;
+    const slow = window.setTimeout(() => setSlowTick(tick), 3500);
     let timer: number | undefined;
     const controller = new AbortController();
     async function load() {
@@ -78,6 +80,7 @@ export function GuestMenu({
           signal: controller.signal,
         });
         if (!active) return;
+        clearTimeout(slow);
         if (!res.ok) {
           setMenu(undefined);
           setError(
@@ -101,6 +104,7 @@ export function GuestMenu({
           void load();
         }, 60000);
       } catch {
+        clearTimeout(slow);
         if (active) {
           setMenu(undefined);
           setError("error");
@@ -117,6 +121,7 @@ export function GuestMenu({
     document.addEventListener("visibilitychange", resume);
     return () => {
       active = false;
+      clearTimeout(slow);
       controller.abort();
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
@@ -270,7 +275,15 @@ export function GuestMenu({
           })}
         </>
       ) : (
-        <p role="status">{error ? t[error] : t.loading}</p>
+        <p role="status">
+          {error
+            ? t[error]
+            : slowTick === tick
+              ? ta
+                ? "\u0b9a\u0bc7\u0bb5\u0bc8 \u0ba4\u0bca\u0b9f\u0b99\u0bcd\u0b95\u0bc1\u0b95\u0bbf\u0bb1\u0ba4\u0bc1. \u0b9a\u0bb1\u0bcd\u0bb1\u0bc1 \u0baa\u0bca\u0bb1\u0bc1\u0b99\u0bcd\u0b95\u0bb3\u0bcd."
+                : "Starting the menu service. This can take about a minute."
+              : t.loading}
+        </p>
       )}
       {(menu || error) && (
         <button

@@ -8,6 +8,7 @@ from uuid import UUID
 
 import asyncpg
 import httpx2
+from admission import Admission
 from billing import router as billing_router
 from campaigns import router as campaign_router
 from crm import retention
@@ -199,6 +200,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="BillKart development API", lifespan=lifespan)
+app.add_middleware(Admission)
 
 
 @app.exception_handler(RequestValidationError)

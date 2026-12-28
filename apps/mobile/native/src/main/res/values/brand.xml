@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">BillKart</string>
+    <string name="review_count">Review bill (%1$d)</string>
+    <string name="pack_parcel">Pack as parcel</string>
+    <style name="Merchant" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F5F9F8</item>
+        <item name="android:colorAccent">#00785C</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <style name="Merchant.Start" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#006950</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/receipt</item>
+        <item name="postSplashScreenTheme">@style/Merchant</item>
+    </style>
+</resources>

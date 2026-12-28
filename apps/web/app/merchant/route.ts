@@ -1,3 +1,4 @@
+import { backend, throttle } from "../server/traffic";
 import { api, client, origin, privateHeaders as headers } from "../auth/client";
 import { NextRequest, NextResponse } from "next/server";
 async function handle(req: NextRequest) {
@@ -9,6 +10,8 @@ async function handle(req: NextRequest) {
       req.headers.get("content-type") !== "application/json")
   )
     return new Response(null, { status: 403 });
+  const limited = throttle(req, "merchant");
+  if (limited) return limited;
   const menu = [
     "menu",
     "qr",
@@ -71,7 +74,7 @@ async function handle(req: NextRequest) {
         lanes.set(stage, page);
       }
     }
-    const result = await fetch(
+    const result = await backend(
       api +
         "/v1/shops" +
         (menu
@@ -96,8 +99,9 @@ async function handle(req: NextRequest) {
         body,
         redirect: "error",
         cache: "no-store",
-        signal: AbortSignal.timeout(12000),
       },
+      req.signal,
+      12000,
     );
     if (!result.ok)
       return new Response(null, { status: result.status, headers });
@@ -113,3 +117,5 @@ async function handle(req: NextRequest) {
   }
 }
 export { handle as GET, handle as POST };
+
+export const maxDuration = 90;
